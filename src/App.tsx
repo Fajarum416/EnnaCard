@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { supabaseEnabled } from './lib/supabase'
+import { initCapacitorListeners, isNativeApp, syncNativeStatusBar } from './lib/capacitor'
 import { startSync } from './lib/sync'
 import { useAuth } from './store/useAuth'
 import { useSelection } from './store/useSelection'
@@ -72,9 +73,36 @@ function AppContent() {
   useEffect(() => {
     void useContentStore.getState().init()
   }, [])
+  useEffect(() => {
+    void syncNativeStatusBar(theme)
+  }, [theme])
+  useEffect(() => {
+    return initCapacitorListeners({
+      onBeforeBack: () => {
+        const openDialog = document.querySelector('dialog[open]') as HTMLDialogElement | null
+        if (openDialog) {
+          openDialog.close()
+          return true
+        }
+        if (loginModalOpen) {
+          setLoginModalOpen(false)
+          return true
+        }
+        if (mobileOpen) {
+          setMobileOpen(false)
+          return true
+        }
+        return false
+      },
+    })
+  }, [loginModalOpen, mobileOpen])
 
   const onLogin = () => {
     if (!supabaseEnabled) return toast('Supabase belum dikonfigurasi (isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di .env)')
+    if (isNativeApp()) {
+      void signIn()
+      return
+    }
     if (googleClientId) {
       setLoginModalOpen(true)
     } else {

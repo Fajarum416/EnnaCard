@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isNativeApp } from '../lib/capacitor'
 
 export function InstallPrompt() {
   const [showIOS, setShowIOS] = useState(false)
@@ -6,6 +7,7 @@ export function InstallPrompt() {
   const [dismissed, setDismissed] = useState(false)
 
   useEffect(() => {
+    if (isNativeApp()) return
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as any).standalone === true

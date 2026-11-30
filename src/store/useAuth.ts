@@ -1,7 +1,9 @@
 import { create } from 'zustand'
 import type { User } from '@supabase/supabase-js'
+import { Browser } from '@capacitor/browser'
 import { supabase } from '../lib/supabase'
 import { db } from '../lib/db'
+import { isNativeApp, NATIVE_AUTH_REDIRECT_URL } from '../lib/capacitor'
 import { useSelection } from './useSelection'
 import { useVocabStore } from './useVocabStore'
 import { useKanjiStore } from './useKanjiStore'
@@ -67,6 +69,19 @@ export const useAuth = create<AuthState>((set) => ({
   },
   signIn: async () => {
     if (!supabase) return
+    if (isNativeApp()) {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: NATIVE_AUTH_REDIRECT_URL,
+          skipBrowserRedirect: true,
+        },
+      })
+      if (!error && data?.url) {
+        await Browser.open({ url: data.url })
+      }
+      return
+    }
     await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
   },
   signInWithGoogleIdToken: async (token, nonce) => {
