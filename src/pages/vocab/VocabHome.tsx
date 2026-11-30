@@ -58,67 +58,79 @@ export default function VocabHome() {
       </div>
 
       {/* Chapters Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {chapters.map((ch) => {
-          const stats = getChapterStats(ch.words)
-          const percentLearned = Math.round((stats.learned / ch.words.length) * 100) || 0
+      {chapters.length === 0 ? (
+        <div className="bg-panel border border-dashed border-line rounded-2xl p-8 sm:p-12 text-center space-y-2">
+          <div className="text-2xl sm:text-3xl">📚</div>
+          <h2 className="text-base sm:text-lg font-bold text-ink m-0">
+            Belum ada bab untuk JLPT {level.toUpperCase()}
+          </h2>
+          <p className="text-xs sm:text-sm text-muted max-w-md mx-auto m-0">
+            Bab kosakata pada kategori ini masih kosong. Silakan pilih kategori level lain atau tambahkan bab melalui dashboard admin.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {chapters.map((ch) => {
+            const stats = getChapterStats(ch.words)
+            const percentLearned = Math.round((stats.learned / ch.words.length) * 100) || 0
 
-          return (
-            <div
-              key={ch.chapter}
-              className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 hover:border-accent/40 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2 mb-1 sm:mb-2">
-                  <span className="badge badge-soft badge-accent badge-sm font-bold">
-                    Bab {ch.chapter}
-                  </span>
-                  <span className="text-[11px] sm:text-xs font-semibold text-muted">
-                    {ch.words.length} Kosakata
-                  </span>
+            return (
+              <div
+                key={ch.chapter}
+                className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 hover:border-accent/40 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-1 sm:mb-2">
+                    <span className="badge badge-soft badge-accent badge-sm font-bold">
+                      Bab {ch.chapter}
+                    </span>
+                    <span className="text-[11px] sm:text-xs font-semibold text-muted">
+                      {ch.words.length} Kosakata
+                    </span>
+                  </div>
+
+                  <h2 className="text-base sm:text-lg font-bold text-ink group-hover:text-accent transition-colors">
+                    {ch.title}
+                  </h2>
+                  {ch.description && (
+                    <p className="text-xs sm:text-sm text-muted mt-0.5 sm:mt-1 line-clamp-2">
+                      {ch.description}
+                    </p>
+                  )}
                 </div>
 
-                <h2 className="text-base sm:text-lg font-bold text-ink group-hover:text-accent transition-colors">
-                  {ch.title}
-                </h2>
-                {ch.description && (
-                  <p className="text-xs sm:text-sm text-muted mt-0.5 sm:mt-1 line-clamp-2">
-                    {ch.description}
-                  </p>
-                )}
+                {/* Progress & Stats */}
+                <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
+                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
+                    <span>Progres: {stats.learned}/{ch.words.length} dihafal</span>
+                    <span>Akurasi: {stats.accuracy}%</span>
+                  </div>
+
+                  <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
+                    <div
+                      className="bg-accent h-full transition-all duration-300"
+                      style={{ width: `${percentLearned}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/vocab/${level}/${ch.chapter}`)}
+                      className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
+                    >
+                      <span>Mulai Belajar</span>
+                      <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="9 18 15 12 9 6" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
               </div>
-
-              {/* Progress & Stats */}
-              <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
-                <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
-                  <span>Progres: {stats.learned}/{ch.words.length} dihafal</span>
-                  <span>Akurasi: {stats.accuracy}%</span>
-                </div>
-
-                <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
-                  <div
-                    className="bg-accent h-full transition-all duration-300"
-                    style={{ width: `${percentLearned}%` }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/vocab/${level}/${ch.chapter}`)}
-                    className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
-                  >
-                    <span>Mulai Belajar</span>
-                    <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

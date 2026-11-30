@@ -7,6 +7,9 @@ import { fetchUserDetail, resetProgress, setDisabled, setRole, type MaterialSess
 import { TOTAL_CARDS, masteryLevel, percent, streak, type Level, type ProgressRow } from '../../lib/mastery'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
+import { useSelection } from '../../store/useSelection'
+import { useVocabStore } from '../../store/useVocabStore'
+import { useKanjiStore } from '../../store/useKanjiStore'
 import { showToast } from '../../store/useToast'
 
 const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: string }> = {
@@ -113,6 +116,7 @@ export default function AdminUserDetail() {
   const [vocabLevel, setVocabLevel] = useState<'n5' | 'n4'>('n5')
   const [kanjiLevel, setKanjiLevel] = useState<KanjiLevel>('n5')
   const [avatarError, setAvatarError] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   const load = () => {
     if (!id) return
@@ -221,13 +225,22 @@ export default function AdminUserDetail() {
   const activeKanjiChapters = kanjiChapters.filter((c) => c.level === kanjiLevel)
 
   const handleReset = async () => {
-    ;(document.getElementById('reset_confirm_modal') as HTMLDialogElement | null)?.close()
+    if (resetting) return
+    setResetting(true)
     try {
       await resetProgress(profile.id)
-      showToast('Progres berhasil direset.', 'success')
+      if (isSelf) {
+        useSelection.getState().setStats({})
+        useVocabStore.getState().setStats({})
+        useKanjiStore.getState().setStats({})
+      }
+      ;(document.getElementById('reset_confirm_modal') as HTMLDialogElement | null)?.close()
+      showToast('Seluruh progres dan riwayat sesi berhasil direset.', 'success')
       load()
     } catch (err: any) {
       showToast(`Gagal mereset: ${err.message}`, 'error')
+    } finally {
+      setResetting(false)
     }
   }
 
@@ -871,16 +884,28 @@ export default function AdminUserDetail() {
       )}
 
       <dialog id="reset_confirm_modal" className="modal">
-        <div className="modal-box">
-          <h3 className="text-lg font-bold">Reset Progres Hafalan?</h3>
-          <p className="py-4">
-            Yakin ingin mereset seluruh progres hafalan untuk {profile.display_name || profile.email}?
+        <div className="modal-box space-y-3">
+          <h3 className="text-lg font-bold text-error">Reset Seluruh Progres Belajar?</h3>
+          <p className="text-sm text-muted">
+            Tindakan ini akan menghapus permanen seluruh data belajar milik{' '}
+            <strong className="text-ink">{profile.display_name || profile.email}</strong>:
           </p>
+          <ul className="list-disc list-inside text-sm text-ink space-y-1 bg-pill/40 border border-line rounded-xl p-3">
+            <li>Progres hafalan Hiragana & Katakana</li>
+            <li>Progres hafalan Kosakata (JLPT N5 & N4)</li>
+            <li>Progres hafalan Kanji (JLPT N5, N4 & JFT)</li>
+            <li>Seluruh riwayat sesi latihan</li>
+          </ul>
           <div className="modal-action">
             <form method="dialog" className="flex gap-2">
-              <button className="btn">Tutup</button>
-              <button type="button" className="btn btn-error text-white" onClick={() => void handleReset()}>
-                Reset Progres
+              <button disabled={resetting} className="btn">Batal</button>
+              <button
+                type="button"
+                disabled={resetting}
+                className="btn btn-error text-white"
+                onClick={() => void handleReset()}
+              >
+                {resetting ? 'Mereset...' : 'Ya, Reset Semua'}
               </button>
             </form>
           </div>

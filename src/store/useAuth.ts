@@ -17,6 +17,7 @@ interface AuthState {
   init: () => () => void
   signIn: () => Promise<void>
   signInWithGoogleIdToken: (token: string, nonce?: string) => Promise<string | null>
+  updateProfile: (input: { fullName?: string; avatarUrl?: string }) => Promise<string | null>
   signOut: () => Promise<void>
   deleteAccount: () => Promise<string | null>
 }
@@ -76,6 +77,30 @@ export const useAuth = create<AuthState>((set) => ({
       nonce,
     })
     return error ? error.message : null
+  },
+  updateProfile: async ({ fullName, avatarUrl }) => {
+    if (!supabase) return 'Supabase belum dikonfigurasi'
+    const trimmedName = fullName?.trim()
+    const trimmedAvatar = avatarUrl?.trim()
+    const metadataUpdate: Record<string, string> = {}
+    if (trimmedName) metadataUpdate.full_name = trimmedName
+    if (trimmedAvatar) metadataUpdate.avatar_url = trimmedAvatar
+
+    const { data, error } = await supabase.auth.updateUser({
+      data: metadataUpdate,
+    })
+    if (error) return error.message
+
+    if (data.user) {
+      set({ user: data.user })
+      const profileUpdate: Record<string, string> = {}
+      if (trimmedName) profileUpdate.display_name = trimmedName
+      if (trimmedAvatar) profileUpdate.avatar_url = trimmedAvatar
+      if (Object.keys(profileUpdate).length > 0) {
+        await supabase.from('profiles').update(profileUpdate).eq('id', data.user.id)
+      }
+    }
+    return null
   },
   signOut: async () => {
     if (!supabase) return

@@ -28,6 +28,7 @@ import { InstallPrompt } from './components/InstallPrompt'
 import { GoogleSignInModal, googleClientId } from './components/GoogleSignInModal'
 import { ToastContainer } from './components/ToastContainer'
 import { showToast } from './store/useToast'
+import { isQuizSfxEnabled, setQuizSfxEnabled, stopJapaneseSpeech } from './lib/quizFeedback'
 
 function AppContent() {
   const [loginModalOpen, setLoginModalOpen] = useState(false)
@@ -42,6 +43,13 @@ function AppContent() {
   const setOpenVocab = (v: boolean) => setOpenSection(v ? 'vocab' : null)
   const setOpenKanji = (v: boolean) => setOpenSection(v ? 'kanji' : null)
   const [scrolled, setScrolled] = useState(false)
+  const [sfxEnabled, setSfxEnabled] = useState<boolean>(() => isQuizSfxEnabled())
+  const toggleSfx = () => {
+    const next = !sfxEnabled
+    setSfxEnabled(next)
+    setQuizSfxEnabled(next)
+    if (!next) stopJapaneseSpeech()
+  }
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -229,29 +237,40 @@ function AppContent() {
                 </div>
                 <ul
                   tabIndex={-1}
-                  className="menu menu-sm dropdown-content bg-base-100 rounded-box z-50 mt-2 w-56 p-2 shadow-xl border border-base-200 text-sm"
+                  className="menu menu-sm dropdown-content bg-panel rounded-2xl z-50 mt-2 w-60 p-2 shadow-xl border border-line text-xs"
                 >
-                  <li className="menu-title px-3 py-1.5 border-b border-base-200 mb-1">
-                    <span className="font-semibold text-base-content text-sm truncate block">
-                      {user.user_metadata?.full_name || 'Pelajar'}
-                    </span>
-                    <span className="text-[11px] text-base-content/60 truncate font-normal block">
-                      {user.email}
-                    </span>
+                  <li className="menu-title px-3 py-2 border-b border-line mb-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-ink text-xs truncate">
+                        {user.user_metadata?.full_name || 'Pelajar'}
+                      </span>
+                      {role === 'admin' ? (
+                        <span className="badge badge-soft badge-warning badge-xs font-bold shrink-0">Admin</span>
+                      ) : (
+                        <span className="badge badge-soft badge-success badge-xs font-semibold shrink-0">Aktif</span>
+                      )}
+                    </div>
+                    {user.email && (
+                      <span className="text-[11px] text-muted font-normal truncate block mt-0.5">
+                        {user.email}
+                      </span>
+                    )}
                   </li>
                   <li>
-                    <NavLink to="/profile" onClick={closeDropdowns} className="justify-between py-2 font-medium">
-                      Profil
-                      <span className="badge badge-soft badge-success badge-xs font-semibold">Aktif</span>
+                    <NavLink to="/profile" onClick={closeDropdowns} className="py-2 rounded-xl font-medium">
+                      Profil Saya
                     </NavLink>
                   </li>
-                  <li>
+                  <li className="border-t border-line mt-1 pt-1">
                     <button
                       type="button"
-                      onClick={() => void onLogout()}
-                      className="text-error py-2 font-medium flex items-center gap-2"
+                      onClick={() => {
+                        closeDropdowns()
+                        void onLogout()
+                      }}
+                      className="py-2 rounded-xl font-semibold text-error flex items-center gap-2"
                     >
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="size-4 shrink-0">
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 shrink-0">
                         <path fillRule="evenodd" d="M16.5 3.75a1.5 1.5 0 0 1 1.5 1.5v13.5a1.5 1.5 0 0 1-1.5 1.5h-6a1.5 1.5 0 0 1-1.5-1.5V15a.75.75 0 0 0-1.5 0v3.75a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V5.25a3 3 0 0 0-3-3h-6a3 3 0 0 0-3 3V9A.75.75 0 1 0 9 9V5.25a1.5 1.5 0 0 1 1.5-1.5h6ZM5.78 8.47a.75.75 0 0 0-1.06 0l-3 3a.75.75 0 0 0 0 1.06l3 3a.75.75 0 0 0 1.06-1.06l-1.72-1.72H15a.75.75 0 0 0 0-1.5H4.06l1.72-1.72a.75.75 0 0 0 0-1.06Z" clipRule="evenodd" />
                       </svg>
                       <span>Keluar</span>
@@ -523,51 +542,74 @@ function AppContent() {
             <div className="hidden sm:block">
             {user ? (
               <div className="dropdown dropdown-end">
-                <div tabIndex={0} role="button" className="btn btn-ghost rounded-full gap-3 border border-base-300 normal-case px-4 h-12 min-h-12 text-base">
-                  <div className="w-8 h-8 rounded-full overflow-hidden ring-2 ring-base-300">
-                    <img
-                      alt={user.user_metadata?.full_name ?? user.email ?? 'Profile'}
-                      src={
-                        user.user_metadata?.avatar_url ||
-                        user.user_metadata?.picture ||
-                        `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
-                      }
-                    />
-                  </div>
-                  <span className="text-base font-semibold truncate max-w-[160px] hidden md:inline">
-                    {user.user_metadata?.full_name ?? user.email}
+                <div
+                  tabIndex={0}
+                  role="button"
+                  className="flex items-center gap-2.5 h-10 md:h-11 pl-2 pr-3 md:pr-3.5 rounded-xl bg-pill/70 hover:bg-pill border border-line text-ink cursor-pointer transition-colors"
+                >
+                  <img
+                    alt={user.user_metadata?.full_name ?? user.email ?? 'Profile'}
+                    src={
+                      user.user_metadata?.avatar_url ||
+                      user.user_metadata?.picture ||
+                      `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
+                    }
+                    className="w-7 h-7 md:w-8 md:h-8 rounded-full object-cover border border-line shrink-0"
+                  />
+                  <span className="text-sm md:text-base font-semibold max-w-[160px] truncate hidden md:inline">
+                    {user.user_metadata?.full_name || 'Pelajar'}
                   </span>
+                  <svg className="w-4 h-4 text-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                  </svg>
                 </div>
-                <ul tabIndex={-1} className="menu menu-md dropdown-content bg-base-100 rounded-box z-50 mt-2 w-72 p-3 shadow-xl border border-base-200 text-base">
-                  <li className="menu-title px-4 py-2 border-b border-base-200 mb-1">
-                    <span className="font-semibold text-base-content text-base truncate block">
-                      {user.user_metadata?.full_name || 'Pelajar'}
-                    </span>
-                    <span className="text-xs text-base-content/60 truncate font-normal block">
-                      {user.email}
-                    </span>
+                <ul
+                  tabIndex={-1}
+                  className="menu menu-md dropdown-content bg-panel rounded-2xl z-50 mt-2 w-64 md:w-72 p-2.5 shadow-xl border border-line text-sm md:text-base"
+                >
+                  <li className="menu-title px-3 py-2 border-b border-line mb-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-ink text-sm md:text-base truncate">
+                        {user.user_metadata?.full_name || 'Pelajar'}
+                      </span>
+                      {role === 'admin' ? (
+                        <span className="badge badge-soft badge-warning badge-xs sm:badge-sm font-bold shrink-0">Admin</span>
+                      ) : (
+                        <span className="badge badge-soft badge-success badge-xs sm:badge-sm font-semibold shrink-0">Aktif</span>
+                      )}
+                    </div>
+                    {user.email && (
+                      <span className="text-xs text-muted font-normal truncate block mt-0.5">
+                        {user.email}
+                      </span>
+                    )}
                   </li>
                   <li>
                     <NavLink
                       to="/profile"
                       onClick={closeDropdowns}
-                      className="justify-between py-2.5 text-base font-medium"
+                      className="py-2.5 rounded-xl font-medium"
                     >
-                      Profil
-                      <span className="badge badge-soft badge-success badge-md font-semibold">Aktif</span>
+                      Profil Saya
                     </NavLink>
                   </li>
                   {role === 'admin' && (
                     <li>
-                      <NavLink to="/admin" onClick={closeDropdowns} className="justify-between text-amber-400 font-semibold py-2.5 text-base">
-                        Dasbor
-                        <span className="badge badge-soft badge-warning badge-xs">Admin</span>
+                      <NavLink to="/admin" onClick={closeDropdowns} className="justify-between text-amber-500 dark:text-amber-400 font-semibold py-2.5 rounded-xl">
+                        Dasbor Admin
                       </NavLink>
                     </li>
                   )}
-                  <li>
-                    <button onClick={() => void onLogout()} className="py-2.5 text-base font-medium text-error flex items-center gap-2.5">
-                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="size-5 shrink-0">
+                  <li className="border-t border-line mt-1 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeDropdowns()
+                        void onLogout()
+                      }}
+                      className="py-2.5 rounded-xl font-semibold text-error flex items-center gap-2"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 md:w-5 md:h-5 shrink-0">
                         <path fillRule="evenodd" d="M16.5 3.75a1.5 1.5 0 0 1 1.5 1.5v13.5a1.5 1.5 0 0 1-1.5 1.5h-6a1.5 1.5 0 0 1-1.5-1.5V15a.75.75 0 0 0-1.5 0v3.75a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V5.25a3 3 0 0 0-3-3h-6a3 3 0 0 0-3 3V9A.75.75 0 1 0 9 9V5.25a1.5 1.5 0 0 1 1.5-1.5h6ZM5.78 8.47a.75.75 0 0 0-1.06 0l-3 3a.75.75 0 0 0 0 1.06l3 3a.75.75 0 0 0 1.06-1.06l-1.72-1.72H15a.75.75 0 0 0 0-1.5H4.06l1.72-1.72a.75.75 0 0 0 0-1.06Z" clipRule="evenodd" />
                       </svg>
                       <span>Keluar</span>
@@ -653,6 +695,29 @@ function AppContent() {
                   <Logo className="h-7 w-auto block" />
                 </NavLink>
                 <div className="flex items-center gap-2">
+                  {/* Mobile Drawer SFX Mute Toggle Button */}
+                  <button
+                    type="button"
+                    onClick={toggleSfx}
+                    title={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
+                    aria-label={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
+                    className="w-9 h-9 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    {sfxEnabled ? (
+                      <svg className="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                      </svg>
+                    ) : (
+                      <svg className="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                        <line x1="23" y1="9" x2="17" y2="15" />
+                        <line x1="17" y1="9" x2="23" y2="15" />
+                      </svg>
+                    )}
+                  </button>
+
                   {/* Mobile Drawer Theme Toggle Button */}
                   <label
                     className="swap swap-rotate w-9 h-9 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink cursor-pointer transition-colors"
@@ -963,15 +1028,15 @@ function AppContent() {
           <h3 className="text-lg font-bold">Keluar dari Akun?</h3>
           <p className="py-4">Apakah Anda yakin ingin keluar dari akun ini? Progres yang sudah tersinkronisasi tetap aman di cloud.</p>
           <div className="modal-action">
-            <form method="dialog" className="flex gap-3">
+            <form method="dialog" className="flex gap-2 sm:gap-3">
               <button
                 type="button"
-                className="btn btn-error text-white w-36 h-11 min-h-11"
+                className="btn btn-error text-white sm:w-36 sm:h-11 sm:min-h-11"
                 onClick={() => void confirmLogout()}
               >
                 Keluar
               </button>
-              <button className="btn w-36 h-11 min-h-11">Batal</button>
+              <button className="btn sm:w-36 sm:h-11 sm:min-h-11">Batal</button>
             </form>
           </div>
         </div>
@@ -985,15 +1050,15 @@ function AppContent() {
           <h3 className="text-lg font-bold">Hapus Akun?</h3>
           <p className="py-4">Hapus akun dan seluruh progres belajar? Tindakan ini tidak bisa dibatalkan.</p>
           <div className="modal-action">
-            <form method="dialog" className="flex gap-3">
+            <form method="dialog" className="flex gap-2 sm:gap-3">
               <button
                 type="button"
-                className="btn btn-error text-white w-36 h-11 min-h-11"
+                className="btn btn-error text-white sm:w-36 sm:h-11 sm:min-h-11"
                 onClick={() => void confirmDelete()}
               >
                 Hapus Akun
               </button>
-              <button className="btn w-36 h-11 min-h-11">Tutup</button>
+              <button className="btn sm:w-36 sm:h-11 sm:min-h-11">Tutup</button>
             </form>
           </div>
         </div>

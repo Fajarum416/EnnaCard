@@ -5,9 +5,25 @@ import { type KanjiItem, type KanjiLevel } from '../../data/kanji'
 import { useContentStore } from '../../store/useContentStore'
 import { useKanjiStore } from '../../store/useKanjiStore'
 import { recordKanjiAnswer, queueKanjiSession } from '../../lib/sync'
-import { getMasteryLabel, sortDeckBySRS } from '../../lib/srs'
-import { generateKanjiQuizOptions } from '../../lib/kanjiQuiz'
+import { sortDeckBySRS } from '../../lib/srs'
+import {
+  buildKanjiQuizPlan,
+  type KanjiQuizPlan,
+  type KanjiQuizStage,
+} from '../../lib/kanjiQuiz'
 import { getVocabMeaningSize } from '../../lib/cardTextSize'
+import {
+  fireQuizConfetti,
+  playQuizWinSound,
+  playStageCompleteSound,
+  stopJapaneseSpeech,
+} from '../../lib/quizFeedback'
+import { KanjiStageStepper } from '../../components/kanji/KanjiStageStepper'
+import { KanjiStageTransition } from '../../components/kanji/KanjiStageTransition'
+import { KanjiMatchStage } from '../../components/kanji/KanjiMatchStage'
+import { KanjiChoiceStage } from '../../components/kanji/KanjiChoiceStage'
+import { KanjiCompoundStage } from '../../components/kanji/KanjiCompoundStage'
+import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
 
 type PracticeMode = 'flashcard' | 'quiz'
 
@@ -29,29 +45,24 @@ export default function KanjiPractice() {
   const [currentIndex, setCurrentIndex] = useState(0)
   const [isFlipped, setIsFlipped] = useState(false)
   const [practiceMode, setPracticeMode] = useState<PracticeMode>('flashcard')
-  const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null)
+  const [quizPlan, setQuizPlan] = useState<KanjiQuizPlan | null>(null)
+  const [activeStage, setActiveStage] = useState<KanjiQuizStage>('match')
+  const [transitionNextStage, setTransitionNextStage] = useState<KanjiQuizStage | null>(null)
+  const [matchRoundIdx, setMatchRoundIdx] = useState(0)
+  const [choiceIdx, setChoiceIdx] = useState(0)
+  const [compoundIdx, setCompoundIdx] = useState(0)
   const [isQuizComplete, setIsQuizComplete] = useState(false)
   const [quizMistakes, setQuizMistakes] = useState<KanjiItem[]>([])
   const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'back' | null>(null)
   const [sessionCorrect, setSessionCorrect] = useState(0)
   const [sessionIncorrect, setSessionIncorrect] = useState(0)
+  const [correctPulseKey, setCorrectPulseKey] = useState(0)
 
   const sessionCorrectRef = useRef(sessionCorrect)
   const sessionIncorrectRef = useRef(sessionIncorrect)
   const startedAtRef = useRef(Date.now())
   const sessionSavedRef = useRef(false)
-  const autoAdvanceTimerRef = useRef<number | null>(null)
-
-  const clearAutoAdvance = useCallback(() => {
-    if (autoAdvanceTimerRef.current !== null) {
-      window.clearTimeout(autoAdvanceTimerRef.current)
-      autoAdvanceTimerRef.current = null
-    }
-  }, [])
-
-  useEffect(() => {
-    return () => clearAutoAdvance()
-  }, [clearAutoAdvance])
+  const celebratedRef = useRef(false)
 
   useEffect(() => {
     sessionCorrectRef.current = sessionCorrect
@@ -74,22 +85,41 @@ export default function KanjiPractice() {
     }
   }, [validLevel, chapterNum])
 
+  const totalReviewed = sessionCorrect + sessionIncorrect
+  const accuracy = totalReviewed > 0 ? Math.round((sessionCorrect / totalReviewed) * 100) : 0
+  const quizInProgress = practiceMode === 'quiz' && !isQuizComplete && totalReviewed > 0
+
   useEffect(() => {
     if (practiceMode === 'quiz' && isQuizComplete) {
       flushSession()
+      if (!celebratedRef.current) {
+        celebratedRef.current = true
+        fireQuizConfetti(accuracy)
+        playQuizWinSound()
+      }
     }
-  }, [practiceMode, isQuizComplete, flushSession])
+  }, [practiceMode, isQuizComplete, flushSession, accuracy])
 
-  const { getKanjiStat } = useKanjiStore()
+  const initQuizPlan = useCallback((deck: KanjiItem[], allItems: KanjiItem[]) => {
+    const plan = buildKanjiQuizPlan(deck, allItems)
+    setQuizPlan(plan)
+    setActiveStage(plan.stages[0] ?? 'choice')
+    setTransitionNextStage(null)
+    setMatchRoundIdx(0)
+    setChoiceIdx(0)
+    setCompoundIdx(0)
+    celebratedRef.current = false
+  }, [])
 
   // Initialize or reset items when chapterData changes (urutkan otomatis via SRS)
   useEffect(() => {
     if (chapterData) {
       const currentStats = useKanjiStore.getState().stats
-      setItems(sortDeckBySRS(chapterData.items, currentStats))
+      const sorted = sortDeckBySRS(chapterData.items, currentStats)
+      setItems(sorted)
       setCurrentIndex(0)
       setIsFlipped(false)
-      setSelectedOptionId(null)
+      initQuizPlan(sorted, chapterData.items)
       setIsQuizComplete(false)
       setQuizMistakes([])
       setConfirmExitAction(null)
@@ -98,56 +128,32 @@ export default function KanjiPractice() {
       startedAtRef.current = Date.now()
       sessionSavedRef.current = false
     }
-  }, [chapterData])
+  }, [chapterData, initQuizPlan])
 
   const currentItem: KanjiItem | undefined = items[currentIndex]
   const totalCards = items.length
-  const currentStat = currentItem ? getKanjiStat(currentItem.id) : undefined
-
-  const quizOptions = useMemo(() => {
-    if (!currentItem || !chapterData) return []
-    return generateKanjiQuizOptions(currentItem, chapterData.items, 4)
-  }, [currentItem, chapterData])
-
-  // Session accuracy
-  const totalReviewed = sessionCorrect + sessionIncorrect
-  const accuracy = totalReviewed > 0 ? Math.round((sessionCorrect / totalReviewed) * 100) : 0
-  const quizInProgress = practiceMode === 'quiz' && !isQuizComplete && totalReviewed > 0
 
   const handleNext = useCallback(() => {
-    clearAutoAdvance()
-    setSelectedOptionId(null)
     setIsFlipped(false)
-    if (practiceMode === 'quiz') {
-      if (currentIndex + 1 >= totalCards) {
-        setIsQuizComplete(true)
-      } else {
-        setCurrentIndex((prev) => prev + 1)
-      }
-      return
-    }
     setCurrentIndex((prev) => (prev + 1 < totalCards ? prev + 1 : 0))
-  }, [practiceMode, currentIndex, totalCards, clearAutoAdvance])
+  }, [totalCards])
 
   const handlePrev = useCallback(() => {
-    clearAutoAdvance()
-    setSelectedOptionId(null)
     setIsFlipped(false)
     setCurrentIndex((prev) => (prev > 0 ? prev - 1 : totalCards - 1))
-  }, [totalCards, clearAutoAdvance])
+  }, [totalCards])
 
   const applyModeChange = (mode: PracticeMode) => {
-    clearAutoAdvance()
-
     if (chapterData) {
       const currentStats = useKanjiStore.getState().stats
-      setItems(sortDeckBySRS(chapterData.items, currentStats))
+      const sorted = sortDeckBySRS(chapterData.items, currentStats)
+      setItems(sorted)
+      initQuizPlan(sorted, chapterData.items)
     }
 
     setPracticeMode(mode)
     setCurrentIndex(0)
     setIsFlipped(false)
-    setSelectedOptionId(null)
     setConfirmExitAction(null)
     setIsQuizComplete(false)
     setQuizMistakes([])
@@ -160,7 +166,6 @@ export default function KanjiPractice() {
   const handleModeChange = (mode: PracticeMode) => {
     if (mode === practiceMode) return
     if (mode === 'flashcard' && quizInProgress) {
-      clearAutoAdvance()
       setConfirmExitAction('flashcard')
       return
     }
@@ -170,7 +175,6 @@ export default function KanjiPractice() {
   const handleBackClick = (e: React.MouseEvent) => {
     if (quizInProgress) {
       e.preventDefault()
-      clearAutoAdvance()
       setConfirmExitAction('back')
     }
   }
@@ -187,12 +191,12 @@ export default function KanjiPractice() {
 
   const handleRestartQuiz = (onlyMistakes: boolean) => {
     if (!chapterData) return
-    clearAutoAdvance()
     const currentStats = useKanjiStore.getState().stats
     const nextDeck = onlyMistakes && quizMistakes.length > 0 ? quizMistakes : chapterData.items
-    setItems(sortDeckBySRS(nextDeck, currentStats))
+    const sorted = sortDeckBySRS(nextDeck, currentStats)
+    setItems(sorted)
+    initQuizPlan(sorted, chapterData.items)
     setCurrentIndex(0)
-    setSelectedOptionId(null)
     setIsFlipped(false)
     setIsQuizComplete(false)
     setQuizMistakes([])
@@ -202,24 +206,46 @@ export default function KanjiPractice() {
     sessionSavedRef.current = false
   }
 
-  const handleSelectOption = useCallback((option: KanjiItem) => {
-    if (!currentItem || selectedOptionId !== null) return
-    setSelectedOptionId(option.id)
-    const isCorrect = option.id === currentItem.id
-    void recordKanjiAnswer(currentItem.id, validLevel.toUpperCase(), chapterNum, isCorrect)
-    if (isCorrect) {
-      setSessionCorrect((c) => c + 1)
-    } else {
-      setSessionIncorrect((c) => c + 1)
-      setQuizMistakes((prev) => (prev.some((k) => k.id === currentItem.id) ? prev : [...prev, currentItem]))
-    }
-    clearAutoAdvance()
-    autoAdvanceTimerRef.current = window.setTimeout(() => {
-      handleNext()
-    }, isCorrect ? 700 : 1400)
-  }, [currentItem, selectedOptionId, validLevel, chapterNum, clearAutoAdvance, handleNext])
+  const recordStageItemResult = useCallback(
+    (item: KanjiItem, isCorrect: boolean, recordToStats: boolean = true, showOverlay: boolean = true) => {
+      if (isCorrect && showOverlay) {
+        setCorrectPulseKey((k) => k + 1)
+      }
+      if (!recordToStats) return
+      void recordKanjiAnswer(item.id, validLevel.toUpperCase(), chapterNum, isCorrect)
+      if (isCorrect) {
+        setSessionCorrect((c) => c + 1)
+      } else {
+        setSessionIncorrect((c) => c + 1)
+        setQuizMistakes((prev) => (prev.some((k) => k.id === item.id) ? prev : [...prev, item]))
+      }
+    },
+    [validLevel, chapterNum],
+  )
 
-  // Keyboard navigation
+  const advanceToNextStage = useCallback(
+    (finishedStage: KanjiQuizStage) => {
+      if (!quizPlan) {
+        setIsQuizComplete(true)
+        return
+      }
+      const idx = quizPlan.stages.indexOf(finishedStage)
+      const next = idx >= 0 ? quizPlan.stages[idx + 1] : undefined
+      if (!next) {
+        setIsQuizComplete(true)
+        return
+      }
+      playStageCompleteSound()
+      setTransitionNextStage(next)
+    },
+    [quizPlan],
+  )
+
+  useEffect(() => {
+    return () => stopJapaneseSpeech()
+  }, [])
+
+  // Keyboard navigation (Flashcard mode + Exit modal)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
@@ -231,7 +257,7 @@ export default function KanjiPractice() {
         return
       }
 
-      if (practiceMode === 'quiz' && isQuizComplete) return
+      if (practiceMode !== 'flashcard') return
 
       if (e.key === 'ArrowRight') {
         e.preventDefault()
@@ -243,28 +269,15 @@ export default function KanjiPractice() {
         handlePrev()
         return
       }
-
-      if (practiceMode === 'flashcard') {
-        if (e.code === 'Space' || e.key === 'Enter') {
-          e.preventDefault()
-          setIsFlipped((f) => !f)
-        }
-      } else {
-        if ((e.code === 'Space' || e.key === 'Enter') && selectedOptionId !== null) {
-          e.preventDefault()
-          handleNext()
-        } else if (['1', '2', '3', '4'].includes(e.key)) {
-          const idx = parseInt(e.key, 10) - 1
-          if (quizOptions[idx]) {
-            handleSelectOption(quizOptions[idx])
-          }
-        }
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault()
+        setIsFlipped((f) => !f)
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleNext, handlePrev, handleSelectOption, practiceMode, quizOptions, selectedOptionId, isQuizComplete, confirmExitAction])
+  }, [handleNext, handlePrev, practiceMode, confirmExitAction])
 
   if (!chapterData || items.length === 0) {
     return (
@@ -284,6 +297,7 @@ export default function KanjiPractice() {
 
   return (
     <div className="w-full space-y-6">
+      <KanjiCorrectOverlay triggerKey={correctPulseKey} />
       {/* Top Bar: Navigation & Chapter Info */}
       <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-line pb-3 sm:pb-4">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
@@ -358,7 +372,7 @@ export default function KanjiPractice() {
                     key={item.id}
                     className="bg-pill/40 border border-error/30 rounded-xl p-2.5 flex items-center gap-2.5"
                   >
-                    <div className="text-2xl font-black text-ink font-japanese shrink-0 w-9 text-center">
+                    <div className="text-xl sm:text-2xl font-black text-ink font-japanese shrink-0 whitespace-nowrap min-w-9 text-center">
                       {item.kanji}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -372,12 +386,12 @@ export default function KanjiPractice() {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <div className="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2 pt-1 overflow-x-auto no-scrollbar">
             {quizMistakes.length > 0 && (
               <button
                 type="button"
                 onClick={() => handleRestartQuiz(true)}
-                className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-4 font-bold cursor-pointer"
+                className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer"
               >
                 Ulangi yang Salah ({quizMistakes.length})
               </button>
@@ -385,46 +399,114 @@ export default function KanjiPractice() {
             <button
               type="button"
               onClick={() => handleRestartQuiz(false)}
-              className="btn btn-sm btn-outline border-line text-ink hover:bg-pill rounded-xl px-4 font-semibold cursor-pointer"
+              className="btn btn-xs sm:btn-sm btn-outline border-line text-ink hover:bg-pill rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer"
             >
               Ulangi Semua Soal
             </button>
             <Link
               to={backUrl}
-              className="btn btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-xl px-4 font-semibold"
+              className="btn btn-xs sm:btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-semibold whitespace-nowrap"
             >
               Daftar Bab
             </Link>
           </div>
         </div>
+      ) : practiceMode === 'quiz' && quizPlan ? (
+        /* Mode Kuiz Bertahap 3-Tahap */
+        <div className="space-y-4 overflow-x-hidden">
+          {(() => {
+            const totalUnits =
+              quizPlan.matchRounds.length +
+              quizPlan.choiceItems.length +
+              quizPlan.compoundQuestions.length
+            const completedUnits =
+              (activeStage === 'match'
+                ? matchRoundIdx
+                : activeStage === 'choice'
+                  ? quizPlan.matchRounds.length + choiceIdx
+                  : quizPlan.matchRounds.length + quizPlan.choiceItems.length + compoundIdx)
+
+            const stageProgressLabel =
+              activeStage === 'match'
+                ? `Papan ${matchRoundIdx + 1}/${quizPlan.matchRounds.length}`
+                : activeStage === 'choice'
+                  ? `Soal ${choiceIdx + 1}/${quizPlan.choiceItems.length}`
+                  : `Rangkai ${compoundIdx + 1}/${quizPlan.compoundQuestions.length}`
+
+            return (
+              <KanjiStageStepper
+                stages={quizPlan.stages}
+                activeStage={transitionNextStage ?? activeStage}
+                stageProgressLabel={stageProgressLabel}
+                overallProgress={totalUnits > 0 ? completedUnits / totalUnits : 0}
+                accuracy={accuracy}
+              />
+            )
+          })()}
+
+          {transitionNextStage ? (
+            <KanjiStageTransition
+              nextStage={transitionNextStage}
+              stageNumber={quizPlan.stages.indexOf(transitionNextStage) + 1}
+              totalStages={quizPlan.stages.length}
+              onContinue={() => {
+                setActiveStage(transitionNextStage)
+                setTransitionNextStage(null)
+              }}
+            />
+          ) : activeStage === 'match' && quizPlan.matchRounds[matchRoundIdx] ? (
+            <KanjiMatchStage
+              round={quizPlan.matchRounds[matchRoundIdx]}
+              roundIndex={matchRoundIdx}
+              onResult={(item, isCorrect, isFirstAttempt) => {
+                recordStageItemResult(item, isCorrect, isFirstAttempt, false)
+              }}
+              onBoardSolved={() => {
+                setCorrectPulseKey((k) => k + 1)
+              }}
+              onRoundComplete={() => {
+                if (matchRoundIdx + 1 < quizPlan.matchRounds.length) {
+                  setMatchRoundIdx((prev) => prev + 1)
+                } else {
+                  advanceToNextStage('match')
+                }
+              }}
+            />
+          ) : activeStage === 'choice' && quizPlan.choiceItems[choiceIdx] ? (
+            <KanjiChoiceStage
+              item={quizPlan.choiceItems[choiceIdx]}
+              pool={chapterData.items}
+              itemIndex={choiceIdx}
+              totalItems={quizPlan.choiceItems.length}
+              onResult={(item, isCorrect) => {
+                recordStageItemResult(item, isCorrect, true)
+              }}
+              onNext={() => {
+                if (choiceIdx + 1 < quizPlan.choiceItems.length) {
+                  setChoiceIdx((prev) => prev + 1)
+                } else {
+                  advanceToNextStage('choice')
+                }
+              }}
+            />
+          ) : activeStage === 'compound' && quizPlan.compoundQuestions[compoundIdx] ? (
+            <KanjiCompoundStage
+              question={quizPlan.compoundQuestions[compoundIdx]}
+              onResult={(item, isCorrect) => {
+                recordStageItemResult(item, isCorrect, true)
+              }}
+              onNext={() => {
+                if (compoundIdx + 1 < quizPlan.compoundQuestions.length) {
+                  setCompoundIdx((prev) => prev + 1)
+                } else {
+                  setIsQuizComplete(true)
+                }
+              }}
+            />
+          ) : null}
+        </div>
       ) : (
         <>
-          {/* Stats Bar (Only shown in Quiz mode) */}
-          {practiceMode === 'quiz' && (
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-4">
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Akurasi</div>
-                <div className="text-base sm:text-2xl font-black text-ink tabular-nums">
-                  {accuracy}%
-                </div>
-              </div>
-
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Nomor Kartu</div>
-                <div className="text-base sm:text-2xl font-black text-ink tabular-nums">
-                  {currentIndex + 1} <span className="text-xs sm:text-sm font-normal text-muted">/ {totalCards}</span>
-                </div>
-              </div>
-
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Tingkat Hafalan</div>
-                <div className="text-sm sm:text-2xl font-black text-accent leading-tight">
-                  {getMasteryLabel(currentStat?.box)}
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Flashcard / Quiz Card Container */}
           <div
             role={practiceMode === 'flashcard' ? 'button' : undefined}
@@ -553,43 +635,6 @@ export default function KanjiPractice() {
 
           {/* Control Buttons */}
           <div className="space-y-3">
-            {practiceMode === 'quiz' && (
-              /* Multiple Choice Options */
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {quizOptions.map((opt, idx) => {
-                  const isAnswered = selectedOptionId !== null
-                  const isSelected = selectedOptionId === opt.id
-                  const isCorrectOption = opt.id === currentItem?.id
-
-                  let btnStyle = 'bg-panel border-2 border-line hover:border-accent hover:bg-pill/50 text-ink'
-                  if (isAnswered) {
-                    if (isCorrectOption) {
-                      btnStyle = 'bg-success/15 border-2 border-success text-success font-bold'
-                    } else if (isSelected) {
-                      btnStyle = 'bg-error/15 border-2 border-error text-error font-bold'
-                    } else {
-                      btnStyle = 'bg-panel border-2 border-line/50 text-muted opacity-60'
-                    }
-                  }
-
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={isAnswered}
-                      onClick={() => handleSelectOption(opt)}
-                      className={`min-h-14 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-semibold flex items-center gap-3 text-left transition-all cursor-pointer disabled:cursor-default ${btnStyle}`}
-                    >
-                      <span className="w-6 h-6 rounded-lg bg-pill border border-line text-xs font-bold flex items-center justify-center shrink-0 text-ink">
-                        {idx + 1}
-                      </span>
-                      <span className="break-words leading-snug font-meaning">{opt.meaning}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            )}
-
             {/* Navigation Next / Prev */}
             <div className="flex items-center justify-between gap-3">
               <button
@@ -603,16 +648,14 @@ export default function KanjiPractice() {
                 <span>Sebelumnya</span>
               </button>
 
-              {practiceMode === 'flashcard' && (
-                <button
-                  type="button"
-                  onClick={() => setIsFlipped(!isFlipped)}
-                  className="h-11 px-5 rounded-xl bg-panel border border-line text-ink font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer hover:border-accent transition-colors"
-                >
-                  <span>Flip</span>
-                  <span className="text-xs text-muted hidden sm:inline">(Spasi)</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsFlipped(!isFlipped)}
+                className="h-11 px-5 rounded-xl bg-panel border border-line text-ink font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer hover:border-accent transition-colors"
+              >
+                <span>Flip</span>
+                <span className="text-xs text-muted hidden sm:inline">(Spasi)</span>
+              </button>
 
               <button
                 type="button"
@@ -634,7 +677,19 @@ export default function KanjiPractice() {
         <div className="modal-box bg-panel border border-line text-ink max-w-md">
           <h3 className="font-bold text-lg text-ink">Kuis Sedang Berjalan</h3>
           <p className="py-3 text-sm text-muted">
-            Anda baru menyelesaikan <strong className="text-ink">{totalReviewed} dari {totalCards}</strong> soal. Jika keluar sekarang, sesi kuis ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar dari kuis?
+            {quizPlan ? (
+              <>
+                Anda sedang di{' '}
+                <strong className="text-ink">
+                  Tahap {Math.max(1, quizPlan.stages.indexOf(transitionNextStage ?? activeStage) + 1)} dari{' '}
+                  {quizPlan.stages.length}
+                </strong>{' '}
+                (akurasi sementara <strong className="text-ink">{accuracy}%</strong>). Jika keluar sekarang, sesi kuis
+                ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?
+              </>
+            ) : (
+              'Jika keluar sekarang, sesi kuis ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?'
+            )}
           </p>
           <div className="modal-action border-t border-line pt-3 flex gap-2">
             <button

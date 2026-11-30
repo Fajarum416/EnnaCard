@@ -47,7 +47,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,mp3}'],
         navigateFallbackDenylist: [/^\/\.well-known\//],
         runtimeCaching: [
           {
@@ -72,6 +72,20 @@ export default defineConfig({
               expiration: {
                 maxEntries: 20,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
+          {
+            urlPattern: /\/storage\/v1\/object\/public\/kanji-illustrations\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'kanji-illustrations-cache',
+              expiration: {
+                maxEntries: 500,
+                maxAgeSeconds: 60 * 60 * 24 * 90, // 90 hari
               },
               cacheableResponse: {
                 statuses: [0, 200],

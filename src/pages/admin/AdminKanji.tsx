@@ -6,6 +6,7 @@ import { BulkImportDrawer } from '../../components/admin/BulkImportDrawer'
 import {
   deleteKanjiChapter,
   deleteKanjiItem,
+  moveKanjiItemsToChapter,
   seedDefaultKanjiToDB,
   uploadKanjiImage,
   upsertKanjiChapter,
@@ -49,6 +50,11 @@ export default function AdminKanji() {
   const gridScrollRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [moveTargetChapterId, setMoveTargetChapterId] = useState('')
+  const [draggingIds, setDraggingIds] = useState<string[]>([])
+  const [dragOverChapterId, setDragOverChapterId] = useState<string | null>(null)
   const [uploadingImg, setUploadingImg] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<{
     title: string
@@ -95,9 +101,45 @@ export default function AdminKanji() {
 
   useEffect(() => {
     setFlippedIds(new Set())
+    setSelectedIds(new Set())
+    setSelectMode(false)
+    setMoveTargetChapterId('')
     setShowScrollTop(false)
     gridScrollRef.current?.scrollTo({ top: 0 })
   }, [activeChapter?.id, level])
+
+  const movableChapters = kanjiChapters.filter(
+    (c) => !c.id.startsWith('builtin-') && c.id !== activeChapter?.id
+  )
+
+  const toggleSelectKanji = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleMoveKanjiToChapter = async (ids: string[], target: ManagedKanjiChapter) => {
+    if (ids.length === 0 || target.id.startsWith('builtin-') || target.id === activeChapter?.id) return
+    setBusy(true)
+    setError(null)
+    setDragOverChapterId(null)
+    setDraggingIds([])
+    try {
+      const moved = await moveKanjiItemsToChapter(ids, target.id)
+      await refresh(true)
+      setSelectedIds(new Set())
+      setSelectMode(false)
+      setMoveTargetChapterId('')
+      showSuccess(`${moved} Kanji dipindahkan ke Bab ${target.chapter} (${target.title}).`)
+    } catch (err: any) {
+      setError(err?.message ?? 'Gagal memindahkan Kanji')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // Ringkasan statistik level aktif
   const totalKanji = chapters.reduce((acc, ch) => acc + ch.items.length, 0)
@@ -527,6 +569,8 @@ export default function AdminKanji() {
             ) : (
               filteredChapters.map((ch) => {
                 const isSelected = activeChapter?.id === ch.id
+                const canDrop = !isSelected && !ch.id.startsWith('builtin-') && draggingIds.length > 0
+                const isDragOver = dragOverChapterId === ch.id
                 return (
                   <div
                     key={ch.id}
@@ -534,16 +578,39 @@ export default function AdminKanji() {
                       setSelectedChapterId(ch.id)
                       setKanjiSearch('')
                     }}
+                    onDragOver={(e) => {
+                      if (!canDrop) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      if (dragOverChapterId !== ch.id) setDragOverChapterId(ch.id)
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverChapterId === ch.id) setDragOverChapterId(null)
+                    }}
+                    onDrop={(e) => {
+                      if (!canDrop) return
+                      e.preventDefault()
+                      void handleMoveKanjiToChapter(draggingIds, ch)
+                    }}
                     className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-base-200 border-accent text-ink shadow-xs'
-                        : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
+                      isDragOver
+                        ? 'bg-accent/15 border-accent ring-2 ring-accent/30 scale-[1.01] text-ink shadow-sm'
+                        : canDrop
+                          ? 'bg-bg/70 border-dashed border-accent/50 hover:border-accent text-ink'
+                          : isSelected
+                            ? 'bg-base-200 border-accent text-ink shadow-xs'
+                            : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs">
                         <span className="font-bold text-accent">Bab {ch.chapter}</span>
                         {!ch.published && <span className="badge badge-soft badge-warning badge-xs">Draft</span>}
+                        {isDragOver && (
+                          <span className="badge badge-accent badge-xs text-white font-bold">
+                            Lepas ({draggingIds.length})
+                          </span>
+                        )}
                       </div>
                       <div className="font-bold text-xs sm:text-sm truncate">{ch.title}</div>
                       <div className="text-[11px] text-muted">{ch.items.length} Kanji</div>
@@ -592,7 +659,23 @@ export default function AdminKanji() {
                     </div>
                     <h3 className="font-bold text-base md:text-lg text-ink m-0 truncate">{activeChapter.title}</h3>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {filteredItems.length > 0 && !isBuiltInOnly && movableChapters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectMode((v) => !v)
+                          setSelectedIds(new Set())
+                        }}
+                        className={`btn btn-xs sm:btn-sm rounded-xl cursor-pointer ${
+                          selectMode
+                            ? 'bg-accent/15 border border-accent text-accent font-bold'
+                            : 'btn-outline border-line text-ink'
+                        }`}
+                      >
+                        {selectMode ? 'Batal Pilih' : 'Pindah Bab'}
+                      </button>
+                    )}
                     {filteredItems.length > 0 && (
                       <button
                         type="button"
@@ -647,6 +730,53 @@ export default function AdminKanji() {
                     </span>
                   </div>
                 )}
+
+                {selectMode && !isBuiltInOnly && (
+                  <div className="bg-accent/10 border border-accent/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-accent tabular-nums">{selectedIds.size} dipilih</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedIds.size === filteredItems.length) {
+                            setSelectedIds(new Set())
+                          } else {
+                            setSelectedIds(new Set(filteredItems.map((it) => it.id)))
+                          }
+                        }}
+                        className="btn btn-xs btn-ghost text-ink underline"
+                      >
+                        {selectedIds.size === filteredItems.length ? 'Batal Semua' : 'Pilih Semua'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label="Pilih bab tujuan pindah"
+                        value={moveTargetChapterId}
+                        onChange={(e) => setMoveTargetChapterId(e.target.value)}
+                        className="select select-xs bg-panel border-line rounded-lg max-w-[200px]"
+                      >
+                        <option value="">Pindah ke bab...</option>
+                        {movableChapters.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {formatKanjiLevel(c.level)} · Bab {c.chapter}: {c.title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || selectedIds.size === 0 || !moveTargetChapterId}
+                        onClick={() => {
+                          const target = movableChapters.find((c) => c.id === moveTargetChapterId)
+                          if (target) void handleMoveKanjiToChapter(Array.from(selectedIds), target)
+                        }}
+                        className="btn btn-xs bg-accent hover:opacity-90 text-white border-0 rounded-lg font-bold"
+                      >
+                        Pindahkan
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div
@@ -667,6 +797,21 @@ export default function AdminKanji() {
                         onToggleFlip={() => toggleFlip(item.id)}
                         heightClass="h-52"
                         disabled={isBuiltInOnly}
+                        draggable={!isBuiltInOnly && !busy && movableChapters.length > 0}
+                        isDragging={draggingIds.includes(item.id)}
+                        onDragStart={(e) => {
+                          const ids = selectedIds.has(item.id) ? Array.from(selectedIds) : [item.id]
+                          setDraggingIds(ids)
+                          e.dataTransfer.effectAllowed = 'move'
+                          e.dataTransfer.setData('text/plain', JSON.stringify(ids))
+                        }}
+                        onDragEnd={() => {
+                          setDraggingIds([])
+                          setDragOverChapterId(null)
+                        }}
+                        selectable={selectMode}
+                        selected={selectedIds.has(item.id)}
+                        onToggleSelect={() => toggleSelectKanji(item.id)}
                         onEdit={() => openEditKanji(item)}
                         onDelete={() => void handleDeleteKanji(item.id)}
                         front={

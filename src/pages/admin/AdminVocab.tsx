@@ -6,6 +6,7 @@ import { BulkImportDrawer } from '../../components/admin/BulkImportDrawer'
 import {
   deleteVocabChapter,
   deleteVocabWord,
+  moveVocabWordsToChapter,
   seedDefaultVocabToDB,
   upsertVocabChapter,
   upsertVocabWord,
@@ -46,6 +47,11 @@ export default function AdminVocab() {
   const gridScrollRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [selectMode, setSelectMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [moveTargetChapterId, setMoveTargetChapterId] = useState('')
+  const [draggingIds, setDraggingIds] = useState<string[]>([])
+  const [dragOverChapterId, setDragOverChapterId] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<{
     title: string
     message: string
@@ -91,9 +97,45 @@ export default function AdminVocab() {
 
   useEffect(() => {
     setFlippedIds(new Set())
+    setSelectedIds(new Set())
+    setSelectMode(false)
+    setMoveTargetChapterId('')
     setShowScrollTop(false)
     gridScrollRef.current?.scrollTo({ top: 0 })
   }, [activeChapter?.id, level])
+
+  const movableChapters = vocabChapters.filter(
+    (c) => !c.id.startsWith('builtin-') && c.id !== activeChapter?.id
+  )
+
+  const toggleSelectWord = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const handleMoveWordsToChapter = async (ids: string[], target: ManagedVocabChapter) => {
+    if (ids.length === 0 || target.id.startsWith('builtin-') || target.id === activeChapter?.id) return
+    setBusy(true)
+    setError(null)
+    setDragOverChapterId(null)
+    setDraggingIds([])
+    try {
+      const moved = await moveVocabWordsToChapter(ids, target.id)
+      await refresh(true)
+      setSelectedIds(new Set())
+      setSelectMode(false)
+      setMoveTargetChapterId('')
+      showSuccess(`${moved} kosakata dipindahkan ke Bab ${target.chapter} (${target.title}).`)
+    } catch (err: any) {
+      setError(err?.message ?? 'Gagal memindahkan kosakata')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // Ringkasan statistik level aktif
   const totalWords = chapters.reduce((acc, ch) => acc + ch.words.length, 0)
@@ -480,6 +522,8 @@ export default function AdminVocab() {
             ) : (
               filteredChapters.map((ch) => {
                 const isSelected = activeChapter?.id === ch.id
+                const canDrop = !isSelected && !ch.id.startsWith('builtin-') && draggingIds.length > 0
+                const isDragOver = dragOverChapterId === ch.id
                 return (
                   <div
                     key={ch.id}
@@ -487,16 +531,39 @@ export default function AdminVocab() {
                       setSelectedChapterId(ch.id)
                       setWordSearch('')
                     }}
+                    onDragOver={(e) => {
+                      if (!canDrop) return
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      if (dragOverChapterId !== ch.id) setDragOverChapterId(ch.id)
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverChapterId === ch.id) setDragOverChapterId(null)
+                    }}
+                    onDrop={(e) => {
+                      if (!canDrop) return
+                      e.preventDefault()
+                      void handleMoveWordsToChapter(draggingIds, ch)
+                    }}
                     className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
-                      isSelected
-                        ? 'bg-base-200 border-accent text-ink shadow-xs'
-                        : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
+                      isDragOver
+                        ? 'bg-accent/15 border-accent ring-2 ring-accent/30 scale-[1.01] text-ink shadow-sm'
+                        : canDrop
+                          ? 'bg-bg/70 border-dashed border-accent/50 hover:border-accent text-ink'
+                          : isSelected
+                            ? 'bg-base-200 border-accent text-ink shadow-xs'
+                            : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs">
                         <span className="font-bold text-accent">Bab {ch.chapter}</span>
                         {!ch.published && <span className="badge badge-soft badge-warning badge-xs">Draft</span>}
+                        {isDragOver && (
+                          <span className="badge badge-accent badge-xs text-white font-bold">
+                            Lepas ({draggingIds.length})
+                          </span>
+                        )}
                       </div>
                       <div className="font-bold text-xs sm:text-sm truncate">{ch.title}</div>
                       <div className="text-[11px] text-muted">{ch.words.length} kosakata</div>
@@ -545,7 +612,23 @@ export default function AdminVocab() {
                     </div>
                     <h3 className="font-bold text-base md:text-lg text-ink m-0 truncate">{activeChapter.title}</h3>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {filteredWords.length > 0 && !isBuiltInOnly && movableChapters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectMode((v) => !v)
+                          setSelectedIds(new Set())
+                        }}
+                        className={`btn btn-xs sm:btn-sm rounded-xl cursor-pointer ${
+                          selectMode
+                            ? 'bg-accent/15 border border-accent text-accent font-bold'
+                            : 'btn-outline border-line text-ink'
+                        }`}
+                      >
+                        {selectMode ? 'Batal Pilih' : 'Pindah Bab'}
+                      </button>
+                    )}
                     {filteredWords.length > 0 && (
                       <button
                         type="button"
@@ -599,6 +682,53 @@ export default function AdminVocab() {
                     </span>
                   </div>
                 )}
+
+                {selectMode && !isBuiltInOnly && (
+                  <div className="bg-accent/10 border border-accent/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-accent tabular-nums">{selectedIds.size} dipilih</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (selectedIds.size === filteredWords.length) {
+                            setSelectedIds(new Set())
+                          } else {
+                            setSelectedIds(new Set(filteredWords.map((w) => w.id)))
+                          }
+                        }}
+                        className="btn btn-xs btn-ghost text-ink underline"
+                      >
+                        {selectedIds.size === filteredWords.length ? 'Batal Semua' : 'Pilih Semua'}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        aria-label="Pilih bab tujuan pindah"
+                        value={moveTargetChapterId}
+                        onChange={(e) => setMoveTargetChapterId(e.target.value)}
+                        className="select select-xs bg-panel border-line rounded-lg max-w-[200px]"
+                      >
+                        <option value="">Pindah ke bab...</option>
+                        {movableChapters.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            JLPT {c.level.toUpperCase()} · Bab {c.chapter}: {c.title}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || selectedIds.size === 0 || !moveTargetChapterId}
+                        onClick={() => {
+                          const target = movableChapters.find((c) => c.id === moveTargetChapterId)
+                          if (target) void handleMoveWordsToChapter(Array.from(selectedIds), target)
+                        }}
+                        className="btn btn-xs bg-accent hover:opacity-90 text-white border-0 rounded-lg font-bold"
+                      >
+                        Pindahkan
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div
@@ -619,6 +749,21 @@ export default function AdminVocab() {
                         onToggleFlip={() => toggleFlip(w.id)}
                         heightClass="h-48"
                         disabled={isBuiltInOnly}
+                        draggable={!isBuiltInOnly && !busy && movableChapters.length > 0}
+                        isDragging={draggingIds.includes(w.id)}
+                        onDragStart={(e) => {
+                          const ids = selectedIds.has(w.id) ? Array.from(selectedIds) : [w.id]
+                          setDraggingIds(ids)
+                          e.dataTransfer.effectAllowed = 'move'
+                          e.dataTransfer.setData('text/plain', JSON.stringify(ids))
+                        }}
+                        onDragEnd={() => {
+                          setDraggingIds([])
+                          setDragOverChapterId(null)
+                        }}
+                        selectable={selectMode}
+                        selected={selectedIds.has(w.id)}
+                        onToggleSelect={() => toggleSelectWord(w.id)}
                         onEdit={() => openEditWord(w)}
                         onDelete={() => void handleDeleteWord(w.id)}
                         front={

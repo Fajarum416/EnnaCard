@@ -113,6 +113,33 @@ select,
   }
 }
 
+@media (max-width: 639px) {
+  .modal-box {
+    width: calc(100% - 2rem);
+    max-width: 21.5rem;
+    padding: 1rem;
+    border-radius: 1rem;
+  }
+  .modal-box h3 {
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+  .modal-box > p,
+  .modal-box ul {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .modal-box .modal-action {
+    margin-top: 0.75rem;
+  }
+  .modal-box .modal-action .btn {
+    height: 2.125rem;
+    min-height: 2.125rem;
+    padding-inline: 0.875rem;
+    font-size: 0.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

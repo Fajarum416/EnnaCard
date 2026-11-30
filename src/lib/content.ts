@@ -310,6 +310,22 @@ export async function deleteVocabWord(wordId: string): Promise<void> {
   if (error) throw new Error(error.message)
 }
 
+export async function moveVocabWordsToChapter(
+  wordIds: string[],
+  targetChapterId: string,
+): Promise<number> {
+  if (wordIds.length === 0) return 0
+  const { error } = await client()
+    .from('vocab_words')
+    .update({
+      chapter_id: targetChapterId,
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', wordIds)
+  if (error) throw new Error(error.message)
+  return wordIds.length
+}
+
 export async function bulkUpsertVocabWords(
   chapterId: string,
   words: VocabWord[],
@@ -399,6 +415,22 @@ export async function upsertKanjiItem(chapterId: string, item: KanjiItem, sortOr
 export async function deleteKanjiItem(kanjiId: string): Promise<void> {
   const { error } = await client().from('kanji_items').delete().eq('id', kanjiId)
   if (error) throw new Error(error.message)
+}
+
+export async function moveKanjiItemsToChapter(
+  kanjiIds: string[],
+  targetChapterId: string,
+): Promise<number> {
+  if (kanjiIds.length === 0) return 0
+  const { error } = await client()
+    .from('kanji_items')
+    .update({
+      chapter_id: targetChapterId,
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', kanjiIds)
+  if (error) throw new Error(error.message)
+  return kanjiIds.length
 }
 
 export async function bulkUpsertKanjiItems(
