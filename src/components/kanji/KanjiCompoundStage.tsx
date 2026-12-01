@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
 import type { KanjiCompoundQuestion, KanjiTileOption } from '../../lib/kanjiQuiz'
+import { CachedImage } from '../CachedImage'
 import {
   getKanjiSpeechText,
   playCorrectSound,
@@ -147,7 +148,7 @@ export function KanjiCompoundStage({
           {/* Reference Card (Illustration only; fallback to meaning if no image or offline error) */}
           {question.sourceItem.image && !imgFailed ? (
             <div className="flex items-center justify-center pt-1">
-              <img
+              <CachedImage
                 src={question.sourceItem.image}
                 alt={question.example.meaning}
                 onError={() => setImgFailed(true)}

@@ -1,8 +1,11 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { SlidingTabs } from '../../components/Segmented'
 import { type KanjiLevel } from '../../data/kanji'
 import { useContentStore } from '../../store/useContentStore'
 import { useKanjiStore } from '../../store/useKanjiStore'
+import { getCachedUrlsSet, isRemoteUrl, prefetchChapterMedia } from '../../lib/mediaCache'
+import { showToast } from '../../store/useToast'
 
 export default function KanjiHome() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -13,7 +16,56 @@ export default function KanjiHome() {
   const { getChapterStats } = useKanjiStore()
   const kanjiChapters = useContentStore((s) => s.kanjiChapters)
 
-  const chapters = kanjiChapters.filter((c) => c.level === level)
+  const chapters = useMemo(
+    () => kanjiChapters.filter((c) => c.level === level),
+    [kanjiChapters, level]
+  )
+
+  const [cachedUrls, setCachedUrls] = useState<Set<string>>(() => new Set())
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null)
+  const [downloadProgress, setDownloadProgress] = useState<{ done: number; total: number } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    const allUrls = chapters.flatMap((c) => c.items.map((k) => k.image)).filter(isRemoteUrl)
+    if (allUrls.length === 0) {
+      setCachedUrls(new Set())
+      return
+    }
+    void getCachedUrlsSet(allUrls).then((set) => {
+      if (!cancelled) setCachedUrls(set)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [chapters])
+
+  const handleDownloadChapter = async (chapterKey: string, chapterNum: number, urls: string[]) => {
+    if (downloadingKey) return
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      showToast('Perlu koneksi internet untuk mengunduh ilustrasi bab.', 'warning')
+      return
+    }
+    setDownloadingKey(chapterKey)
+    setDownloadProgress({ done: 0, total: urls.length })
+    const res = await prefetchChapterMedia(urls, (done, total) => {
+      setDownloadProgress({ done, total })
+    })
+    const updated = await getCachedUrlsSet(urls)
+    setCachedUrls((prev) => {
+      const next = new Set(prev)
+      updated.forEach((u) => next.add(u))
+      return next
+    })
+    setDownloadingKey(null)
+    setDownloadProgress(null)
+
+    if (res.failed === 0) {
+      showToast(`Ilustrasi Bab ${chapterNum} siap digunakan offline.`, 'success')
+    } else {
+      showToast(`${res.cached} ilustrasi tersimpan, ${res.failed} gagal diunduh.`, 'warning')
+    }
+  }
 
   return (
     <div className="w-full space-y-4 sm:space-y-6">
@@ -62,10 +114,15 @@ export default function KanjiHome() {
           {chapters.map((ch) => {
             const stats = getChapterStats(ch.items)
             const percentLearned = Math.round((stats.learned / ch.items.length) * 100) || 0
+            const chapterKey = `${ch.level}-${ch.chapter}`
+            const imageUrls = Array.from(new Set(ch.items.map((k) => k.image).filter(isRemoteUrl)))
+            const hasRemoteImages = imageUrls.length > 0
+            const isAllCached = hasRemoteImages && imageUrls.every((u) => cachedUrls.has(u))
+            const isDownloading = downloadingKey === chapterKey
 
             return (
               <div
-                key={`${ch.level}-${ch.chapter}`}
+                key={chapterKey}
                 className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 hover:border-accent/40 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm"
               >
                 <div>
@@ -103,10 +160,38 @@ export default function KanjiHome() {
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
+                    {hasRemoteImages &&
+                      (isAllCached ? (
+                        <span
+                          title="Semua ilustrasi bab ini sudah tersimpan di perangkat"
+                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-success/10 border border-success/30 text-success text-[11px] sm:text-xs font-bold shrink-0"
+                        >
+                          <span>✓ Offline</span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={Boolean(downloadingKey)}
+                          onClick={() => void handleDownloadChapter(chapterKey, ch.chapter, imageUrls)}
+                          title="Unduh ilustrasi bab ini agar tetap tampil saat offline"
+                          className="px-3 py-2 sm:py-2.5 rounded-xl border border-line bg-pill hover:border-accent/50 text-ink font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                        >
+                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="7 10 12 15 17 10" />
+                            <line x1="12" y1="15" x2="12" y2="3" />
+                          </svg>
+                          <span>
+                            {isDownloading && downloadProgress
+                              ? `${downloadProgress.done}/${downloadProgress.total}`
+                              : 'Unduh'}
+                          </span>
+                        </button>
+                      ))}
                     <button
                       type="button"
                       onClick={() => navigate(`/kanji/${level}/${ch.chapter}`)}
-                      className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
+                      className="flex-1 sm:flex-initial px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
                     >
                       <span>Mulai Belajar</span>
                       <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

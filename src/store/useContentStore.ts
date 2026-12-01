@@ -9,6 +9,7 @@ import {
 } from '../lib/content'
 import type { KanjiItem, KanjiLevel } from '../data/kanji/types'
 import type { VocabWord } from '../data/vocab/types'
+import { isRemoteUrl, pruneOrphanMedia } from '../lib/mediaCache'
 
 interface ContentState {
   vocabChapters: ManagedVocabChapter[]
@@ -50,6 +51,15 @@ export const useContentStore = create<ContentState>((set, get) => ({
         kanjiChapters: remote.kanji ?? s.kanjiChapters,
         loaded: true,
       }))
+      if (remote.kanji && !includeDrafts) {
+        const activeImageUrls = new Set(
+          remote.kanji
+            .flatMap((ch) => ch.items)
+            .map((item) => item.image)
+            .filter(isRemoteUrl)
+        )
+        void pruneOrphanMedia(activeImageUrls)
+      }
     } catch {
       set({ loaded: true })
     }

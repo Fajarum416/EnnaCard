@@ -24,6 +24,8 @@ import { KanjiMatchStage } from '../../components/kanji/KanjiMatchStage'
 import { KanjiChoiceStage } from '../../components/kanji/KanjiChoiceStage'
 import { KanjiCompoundStage } from '../../components/kanji/KanjiCompoundStage'
 import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
+import { CachedImage } from '../../components/CachedImage'
+import { prefetchChapterMedia } from '../../lib/mediaCache'
 
 type PracticeMode = 'flashcard' | 'quiz'
 
@@ -68,6 +70,16 @@ export default function KanjiPractice() {
     sessionCorrectRef.current = sessionCorrect
     sessionIncorrectRef.current = sessionIncorrect
   }, [sessionCorrect, sessionIncorrect])
+
+  useEffect(() => {
+    if (!chapterData || !navigator.onLine) return
+    const urls = chapterData.items
+      .map((item) => item.image)
+      .filter((url): url is string => Boolean(url))
+    if (urls.length > 0) {
+      void prefetchChapterMedia(urls)
+    }
+  }, [chapterData])
 
   const flushSession = useCallback(() => {
     if (sessionSavedRef.current) return
@@ -577,7 +589,7 @@ export default function KanjiPractice() {
                   <div className={`flex flex-col ${currentItem?.image ? 'sm:flex-row' : ''} items-center justify-center gap-3 sm:gap-5 w-full max-w-2xl`}>
                     {currentItem?.image && (
                       <div className="shrink-0">
-                        <img
+                        <CachedImage
                           src={currentItem.image}
                           alt={`Ilustrasi ${currentItem.kanji}`}
                           className="w-44 h-44 sm:w-52 sm:h-52 md:w-60 md:h-60 rounded-2xl object-cover border-2 border-line bg-bg shadow-sm"

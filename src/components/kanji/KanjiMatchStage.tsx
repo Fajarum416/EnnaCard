@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
 import type { KanjiMatchRound } from '../../lib/kanjiQuiz'
+import { CachedImage } from '../CachedImage'
 import {
   getKanjiSpeechText,
   playCorrectSound,
@@ -207,7 +208,7 @@ export function KanjiMatchStage({
               }`}
             >
               {hasImage ? (
-                <img
+                <CachedImage
                   src={item.image}
                   alt={item.meaning}
                   draggable={false}
