@@ -424,7 +424,7 @@ export default function AdminVocab() {
       <div>
         <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">CMS Kelola Kosakata</h2>
         <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
-          Kelola bab & daftar kosakata resmi Enna Card langsung ke database Supabase.
+          Kelola bab & daftar kosakata resmi EnnaCard langsung ke database Supabase.
         </p>
       </div>
 

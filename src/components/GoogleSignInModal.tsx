@@ -160,7 +160,7 @@ export function GoogleSignInModal({ open, onClose, onFallbackOAuth }: GoogleSign
     >
       <div className="modal-box max-w-sm border border-line bg-panel text-ink">
         <div className="flex items-center justify-between mb-2">
-          <h3 className="text-lg font-bold">Masuk ke Enna Card</h3>
+          <h3 className="text-lg font-bold">Masuk ke EnnaCard</h3>
           <button
             type="button"
             onClick={onClose}

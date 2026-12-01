@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Enna Card</string>
-    <string name="title_activity_main">Enna Card</string>
+    <string name="app_name">EnnaCard</string>
+    <string name="title_activity_main">EnnaCard</string>
     <string name="package_name">com.ennacard.app</string>
     <string name="custom_url_scheme">com.ennacard.app</string>
 </resources>

@@ -161,7 +161,7 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
         <NavLink
           to="/admin"
           onClick={onNavigate}
-          title="Panel Admin Enna Card"
+          title="Panel Admin EnnaCard"
           className="flex items-center gap-2 no-underline overflow-hidden"
         >
           {isCollapsed ? (

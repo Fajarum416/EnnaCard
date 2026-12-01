@@ -13,8 +13,8 @@ export default defineConfig({
       includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
-        name: 'Enna Card | Flashcard',
-        short_name: 'Enna Card',
+        name: 'EnnaCard | Flashcard',
+        short_name: 'EnnaCard',
         description: 'Flashcard Hiragana, Katakana, Kanji, dan Kosakata Jepang offline (PWA)',
         lang: 'id',
         dir: 'ltr',

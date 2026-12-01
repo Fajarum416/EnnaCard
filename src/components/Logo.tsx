@@ -3,7 +3,7 @@ import { useTheme } from '../store/useTheme'
 
 export function Logo({
   className = 'h-9 sm:h-11 w-auto block',
-  alt = 'Enna Card',
+  alt = 'EnnaCard',
   ...props
 }: ImgHTMLAttributes<HTMLImageElement>) {
   const theme = useTheme((s) => s.theme)

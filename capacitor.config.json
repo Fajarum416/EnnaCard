@@ -1,6 +1,6 @@
 {
   "appId": "com.ennacard.app",
-  "appName": "Enna Card",
+  "appName": "EnnaCard",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

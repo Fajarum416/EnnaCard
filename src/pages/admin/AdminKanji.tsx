@@ -470,7 +470,7 @@ export default function AdminKanji() {
       <div>
         <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">CMS Kelola Kanji & Ilustrasi</h2>
         <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
-          Kelola bab & huruf Kanji resmi Enna Card beserta gambar ilustrasi ke Supabase.
+          Kelola bab & huruf Kanji resmi EnnaCard beserta gambar ilustrasi ke Supabase.
         </p>
       </div>
 
