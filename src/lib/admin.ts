@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import type { SessionDetails } from './sessionDetails'
 import { TOTAL_CARDS, percent, type ProgressRow } from './mastery'
 
 function client() {
@@ -36,11 +37,10 @@ export interface AdminUser {
 
 export async function fetchUsers(): Promise<AdminUser[]> {
   const c = client()
-  const [profiles, mastery, vocabMastery, kanjiMastery] = await Promise.all([
+  const [profiles, mastery, materialRpc] = await Promise.all([
     c.from('profiles').select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at').order('created_at', { ascending: false }),
     c.from('user_mastery').select('user_id, script, mastered'),
-    c.from('vocab_progress').select('user_id').gte('box', 4),
-    c.from('kanji_progress').select('user_id').gte('box', 4),
+    c.rpc('admin_material_mastery'),
   ])
   if (profiles.error) throw new Error(profiles.error.message)
   if (mastery.error) throw new Error(mastery.error.message)
@@ -48,16 +48,28 @@ export async function fetchUsers(): Promise<AdminUser[]> {
   for (const r of mastery.data) m.set(`${r.user_id}:${r.script}`, Number(r.mastered))
 
   const vocabCounts = new Map<string, number>()
-  if (!vocabMastery.error && vocabMastery.data) {
-    for (const r of vocabMastery.data) {
-      vocabCounts.set(r.user_id, (vocabCounts.get(r.user_id) ?? 0) + 1)
-    }
-  }
-
   const kanjiCounts = new Map<string, number>()
-  if (!kanjiMastery.error && kanjiMastery.data) {
-    for (const r of kanjiMastery.data) {
-      kanjiCounts.set(r.user_id, (kanjiCounts.get(r.user_id) ?? 0) + 1)
+
+  if (!materialRpc.error && Array.isArray(materialRpc.data)) {
+    for (const row of materialRpc.data as { user_id: string; vocab_mastered: number; kanji_mastered: number }[]) {
+      vocabCounts.set(row.user_id, Number(row.vocab_mastered) || 0)
+      kanjiCounts.set(row.user_id, Number(row.kanji_mastered) || 0)
+    }
+  } else {
+    // Fallback kompatibilitas bila RPC admin_material_mastery belum dimigrasikan di server
+    const [vocabMastery, kanjiMastery] = await Promise.all([
+      c.from('vocab_progress').select('user_id').gte('box', 4),
+      c.from('kanji_progress').select('user_id').gte('box', 4),
+    ])
+    if (!vocabMastery.error && vocabMastery.data) {
+      for (const r of vocabMastery.data) {
+        vocabCounts.set(r.user_id, (vocabCounts.get(r.user_id) ?? 0) + 1)
+      }
+    }
+    if (!kanjiMastery.error && kanjiMastery.data) {
+      for (const r of kanjiMastery.data) {
+        kanjiCounts.set(r.user_id, (kanjiCounts.get(r.user_id) ?? 0) + 1)
+      }
     }
   }
 
@@ -89,6 +101,7 @@ export interface MaterialSessionRow {
   correct_cards: number
   duration_sec: number | null
   started_at: string
+  details?: SessionDetails | null
 }
 
 export interface UserDetail {
@@ -108,9 +121,9 @@ export async function fetchUserDetail(id: string): Promise<UserDetail> {
     c.from('card_progress').select('kana_id, ok, no, box').eq('user_id', id),
     c.from('study_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(500),
     c.from('vocab_progress').select('word_id, ok, no, box').eq('user_id', id),
-    c.from('vocab_sessions').select('id, level, chapter, total_cards, correct_cards, duration_sec, started_at').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
+    c.from('vocab_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
     c.from('kanji_progress').select('kanji_id, ok, no, box').eq('user_id', id),
-    c.from('kanji_sessions').select('id, level, chapter, total_cards, correct_cards, duration_sec, started_at').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
+    c.from('kanji_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
   ])
   if (p.error) throw new Error(p.error.message)
   if (!p.data) throw new Error('Pengguna tidak ditemukan')

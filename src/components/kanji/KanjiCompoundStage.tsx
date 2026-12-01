@@ -213,7 +213,7 @@ export function KanjiCompoundStage({
                       <motion.span
                         layoutId={tile.id}
                         transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                        className="text-3xl sm:text-4xl font-black font-japanese text-ink select-none"
+                        className="text-3xl sm:text-4xl font-medium font-japanese text-ink select-none"
                       >
                         {tile.char}
                       </motion.span>
@@ -235,7 +235,7 @@ export function KanjiCompoundStage({
                 <div className="text-[11px] font-bold uppercase tracking-wider text-error">
                   Jawaban yang Benar
                 </div>
-                <div className="text-2xl font-black font-japanese text-ink">
+                <div className="text-2xl font-medium font-japanese text-ink">
                   {question.example.word}{' '}
                   <span className="text-sm font-semibold text-muted">({question.example.reading})</span>
                 </div>
@@ -274,7 +274,7 @@ export function KanjiCompoundStage({
                     }
                   }}
                   onClick={() => placeTileInSlot(tile)}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-pill hover:bg-pill-on border-2 border-line hover:border-accent/60 text-ink text-2xl sm:text-3xl font-black font-japanese flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shadow-xs"
+                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-pill hover:bg-pill-on border-2 border-line hover:border-accent/60 text-ink text-2xl sm:text-3xl font-medium font-japanese flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shadow-xs"
                 >
                   {tile.char}
                 </motion.button>

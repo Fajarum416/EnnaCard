@@ -24,7 +24,10 @@ export default function Home({ script, mode, onHint }: Props) {
 
   const yoon = mode === 'char' && st.comp
   const chars = selectedChars(st, script)
-  const dueCount = chars.filter((c) => isDue(st.stats[`${sc}:${c.k}`])).length
+  const dueCount = chars.filter((c) => {
+    const stat = st.stats[`${sc}:${c.k}`]
+    return Boolean(stat && stat.ok + stat.no > 0 && isDue(stat))
+  }).length
   const deck = buildDeck({ ...st, script, mode }, { stats: st.stats, srsMode: st.srsMode })
 
   let body

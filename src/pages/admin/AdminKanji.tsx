@@ -39,7 +39,7 @@ function formatKanjiLevel(lv: KanjiLevel): string {
 }
 
 export default function AdminKanji() {
-  const { kanjiChapters, refresh } = useContentStore()
+  const { adminKanjiChapters: kanjiChapters, refresh } = useContentStore()
   const [level, setLevel] = useState<KanjiLevel>('n5')
   const [selectedChapterId, setSelectedChapterId] = useState<string>('')
   const [chapterSearch, setChapterSearch] = useState('')
@@ -297,9 +297,12 @@ export default function AdminKanji() {
     })
   }
 
+  const makeUniqueKanjiSuffix = () =>
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
   const resetKanjiFields = (lv: KanjiLevel, chapterObj?: ManagedKanjiChapter) => {
     const chNumForId = chapterObj?.chapter ?? 1
-    setKId(`${lv}-k${String(chNumForId).padStart(2, '0')}-${Date.now().toString().slice(-4)}`)
+    setKId(`${lv}-k${String(chNumForId).padStart(2, '0')}-${makeUniqueKanjiSuffix()}`)
     setKChar('')
     setKOnyomi('')
     setKKunyomi('')
@@ -351,7 +354,7 @@ export default function AdminKanji() {
     setKChapterId(first?.id ?? '')
     if (kanjiMode === 'add') {
       const chNumForId = first?.chapter ?? 1
-      setKId(`${nextLv}-k${String(chNumForId).padStart(2, '0')}-${Date.now().toString().slice(-4)}`)
+      setKId(`${nextLv}-k${String(chNumForId).padStart(2, '0')}-${makeUniqueKanjiSuffix()}`)
     }
   }
 
@@ -834,7 +837,7 @@ export default function AdminKanji() {
                                   Kosong
                                 </div>
                               )}
-                              <div className="font-black font-japanese text-3xl sm:text-4xl text-ink leading-none">
+                              <div className="font-medium font-japanese text-3xl sm:text-4xl text-ink leading-none">
                                 {item.kanji}
                               </div>
                             </div>
@@ -1364,7 +1367,7 @@ export default function AdminKanji() {
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-3xl font-bold font-japanese text-ink leading-none">
+                    <div className="text-3xl font-medium font-japanese text-ink leading-none">
                       {kChar.trim() || '漢'}
                     </div>
                     <div className="text-sm font-bold font-meaning text-ink mt-1">

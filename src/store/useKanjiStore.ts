@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getBox, isDue, nextBox, type CardStat } from '../lib/srs'
+import { reviewCardFSRS } from '../lib/fsrs'
+import { shouldUpdateSRS, type CardStat, type ReviewRating } from '../lib/srs'
 import type { KanjiItem } from '../data/kanji/types'
 
 export interface KanjiProgressStore {
   stats: Record<string, CardStat> // key: kanjiId
-  recordAnswer: (kanjiId: string, isCorrect: boolean) => void
+  recordAnswer: (kanjiId: string, isCorrect: boolean, rating?: ReviewRating) => void
   getKanjiStat: (kanjiId: string) => CardStat | undefined
   getChapterStats: (items: KanjiItem[]) => {
     total: number
@@ -26,20 +27,21 @@ export const useKanjiStore = create<KanjiProgressStore>()(
     (set, get) => ({
       stats: {},
 
-      recordAnswer: (kanjiId: string, isCorrect: boolean) => {
+      recordAnswer: (kanjiId: string, isCorrect: boolean, rating?: ReviewRating) => {
         set((state) => {
           const prev = state.stats[kanjiId]
-          const currentBox = getBox(prev)
           const now = Date.now()
-          // Naik box hanya jika kartu salah (reset ke Box 1) atau sudah jatuh tempo (isDue)
-          const canUpdateSRS = !isCorrect || isDue(prev, now)
-          const newBox = canUpdateSRS ? nextBox(currentBox, isCorrect) : currentBox
+          // Perbarui jadwal FSRS jika salah, sedang Learning/Relearning, atau sudah jatuh tempo (cegah spam over-review)
+          const canUpdateSRS = shouldUpdateSRS(prev, isCorrect, now)
+          const resolvedRating: ReviewRating = rating ?? (isCorrect ? 'good' : 'again')
+          const srsResult = canUpdateSRS ? reviewCardFSRS(prev, resolvedRating, now) : null
 
           const updated: CardStat = {
             ok: (prev?.ok ?? 0) + (isCorrect ? 1 : 0),
             no: (prev?.no ?? 0) + (isCorrect ? 0 : 1),
-            box: newBox,
-            lastReviewedAt: canUpdateSRS ? now : prev?.lastReviewedAt,
+            box: srsResult ? srsResult.box : prev?.box ?? 1,
+            lastReviewedAt: srsResult ? now : prev?.lastReviewedAt,
+            fsrs: srsResult ? srsResult.fsrs : prev?.fsrs,
           }
 
           return {
@@ -111,11 +113,20 @@ export const useKanjiStore = create<KanjiProgressStore>()(
             if (!existing) {
               updated[id] = stat
             } else {
+              const existingFsrs = existing.fsrs
+              const incomingFsrs = stat.fsrs
+              const chosenFsrs =
+                existingFsrs && incomingFsrs
+                  ? (incomingFsrs.lastReview ?? 0) >= (existingFsrs.lastReview ?? 0)
+                    ? incomingFsrs
+                    : existingFsrs
+                  : incomingFsrs ?? existingFsrs
               updated[id] = {
                 ok: Math.max(existing.ok, stat.ok),
                 no: Math.max(existing.no, stat.no),
                 box: Math.max(existing.box ?? 1, stat.box ?? 1),
                 lastReviewedAt: Math.max(existing.lastReviewedAt ?? 0, stat.lastReviewedAt ?? 0) || undefined,
+                fsrs: chosenFsrs,
               }
             }
           }

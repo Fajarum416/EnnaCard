@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, Link } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import { SlidingTabs } from '../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../data/kana'
 import { fetchUserDetail } from '../lib/admin'
 import { TOTAL_CARDS, masteryLevel, percent, type Level, type ProgressRow } from '../lib/mastery'
 import { getMasteryLabel } from '../lib/srs'
 import { syncNow } from '../lib/sync'
-import { useAuth } from '../store/useAuth'
+import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../store/useAuth'
 import { useSelection } from '../store/useSelection'
 import { useVocabStore } from '../store/useVocabStore'
 import { useKanjiStore } from '../store/useKanjiStore'
@@ -42,7 +43,7 @@ const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: 
 }
 
 export default function UserDashboard() {
-  const { user, loading: authLoading } = useAuth()
+  const { user, profile, loading: authLoading } = useAuth()
   const localStats = useSelection((s) => s.stats)
 
   const [progress, setProgress] = useState<Map<string, ProgressRow>>(new Map())
@@ -155,7 +156,7 @@ export default function UserDashboard() {
     })
     .filter((w) => {
       const s = vocabStats[w.id]
-      return s && (s.no > 0 || (s.ok > 0 && (s.box ?? 1) === 1))
+      return Boolean(s && s.no > 0 && (s.box ?? 1) < 4)
     })
     .sort((a, b) => {
       const sA = vocabStats[a.id]?.no ?? 0
@@ -182,10 +183,10 @@ export default function UserDashboard() {
       kanjiMastered++
     } else if ((s.box ?? 1) === 3) {
       kanjiAlmost++
-    } else if ((s.box ?? 1) === 2) {
-      kanjiLearning++
-    } else {
+    } else if (s.no > s.ok) {
       kanjiWeak++
+    } else {
+      kanjiLearning++
     }
   }
 
@@ -202,7 +203,7 @@ export default function UserDashboard() {
     })
     .filter((k) => {
       const s = kanjiStats[k.id]
-      return s && (s.no > 0 || (s.ok > 0 && (s.box ?? 1) === 1))
+      return Boolean(s && s.no > 0 && (s.box ?? 1) < 4)
     })
     .sort((a, b) => {
       const sA = kanjiStats[a.id]?.no ?? 0
@@ -226,18 +227,14 @@ export default function UserDashboard() {
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-line shrink-0">
               <img
-                alt={user.user_metadata?.full_name ?? user.email ?? 'Profil'}
+                alt={resolveDisplayName(user, profile, 'Pelajar')}
                 className="w-full h-full object-cover"
-                src={
-                  user.user_metadata?.avatar_url ||
-                  user.user_metadata?.picture ||
-                  `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
-                }
+                src={resolveAvatarUrl(user, profile, 'User')}
               />
             </div>
             <div className="flex flex-col min-w-0">
               <h2 className="m-0 text-sm sm:text-base font-bold text-ink leading-tight truncate">
-                {user.user_metadata?.full_name || user.email || 'Pelajar'}
+                {resolveDisplayName(user, profile, user.email || 'Pelajar')}
               </h2>
               {user.email && (
                 <p className="text-[10px] sm:text-[11px] text-muted m-0 truncate">
@@ -344,8 +341,15 @@ export default function UserDashboard() {
             ]}
           />
 
-          {mainTab === 'kana' && (
-            <div>
+          <AnimatePresence mode="wait">
+            {mainTab === 'kana' && (
+              <motion.div
+                key="tab-kana"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+              >
               {/* KANA ANALYTICS VIEW */}
           {/* Heatmap Section */}
           <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 mb-4 shadow-sm">
@@ -445,11 +449,18 @@ export default function UserDashboard() {
               </div>
             </div>
           </div>
-          </div>
-          )}
+              </motion.div>
+            )}
 
-          {mainTab === 'vocab' && (
-            <div className="space-y-4">
+            {mainTab === 'vocab' && (
+              <motion.div
+                key="tab-vocab"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
               {/* VOCABULARY ANALYTICS VIEW */}
           {/* SRS Distribution Overview */}
           <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
@@ -612,7 +623,7 @@ export default function UserDashboard() {
                       Belum ada bab {vocabLevel.toUpperCase()} yang dikerjakan.
                     </p>
                     <Link
-                      to="/vocab"
+                      to={`/vocab?level=${vocabLevel}`}
                       className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 font-semibold rounded-xl no-underline"
                     >
                       Mulai Latihan Kosakata
@@ -638,7 +649,7 @@ export default function UserDashboard() {
 
                         <div className="space-y-1.5 pt-1.5 border-t border-line/50">
                           <div className="flex justify-between items-center text-[11px] text-muted">
-                            <span>Hafal: {stats.learned}/{ch.words.length}</span>
+                            <span>Dipelajari: {stats.learned}/{ch.words.length} · Hafal: {stats.mastered}</span>
                             <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
                           </div>
                           <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden border border-line/40">
@@ -663,11 +674,18 @@ export default function UserDashboard() {
               )
             })()}
           </div>
-          </div>
-          )}
+              </motion.div>
+            )}
 
-          {mainTab === 'kanji' && (
-            <div className="space-y-4">
+            {mainTab === 'kanji' && (
+              <motion.div
+                key="tab-kanji"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+                className="space-y-4"
+              >
               {/* KANJI ANALYTICS VIEW */}
             <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
               <h3 className="text-sm sm:text-base font-semibold text-ink mb-0.5">Distribusi Tingkat Hafalan Kanji</h3>
@@ -779,7 +797,7 @@ export default function UserDashboard() {
                               {s?.no ?? 0}x
                             </span>
                           </div>
-                          <div className="text-lg sm:text-xl font-black text-ink font-japanese">{k.kanji}</div>
+                          <div className="text-lg sm:text-xl font-medium text-ink font-japanese">{k.kanji}</div>
                           <div className="text-[11px] text-muted truncate">On: {k.onyomi}</div>
                         </div>
                         <div className="text-[11px] font-semibold text-ink/90 border-t border-line/40 pt-1 truncate">
@@ -856,7 +874,7 @@ export default function UserDashboard() {
 
                           <div className="space-y-1.5 pt-1.5 border-t border-line/50">
                             <div className="flex justify-between items-center text-[11px] text-muted">
-                              <span>Hafal: {stats.learned}/{ch.items.length}</span>
+                              <span>Dipelajari: {stats.learned}/{ch.items.length} · Hafal: {stats.mastered}</span>
                               <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
                             </div>
                             <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden border border-line/40">
@@ -881,8 +899,9 @@ export default function UserDashboard() {
                 )
               })()}
             </div>
-          </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       )}
     </div>

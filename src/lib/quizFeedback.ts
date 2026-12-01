@@ -162,6 +162,15 @@ export function fireQuizConfetti(accuracy: number): void {
 // ================= TEXT-TO-SPEECH (ja-JP) =================
 
 let speechTimerId: number | null = null
+let pendingSpeechFinish: (() => void) | null = null
+
+function flushPendingSpeechFinish(): void {
+  if (pendingSpeechFinish) {
+    const cb = pendingSpeechFinish
+    pendingSpeechFinish = null
+    cb()
+  }
+}
 
 function cleanKanaReading(raw?: string): string {
   if (!raw) return ''
@@ -200,6 +209,8 @@ export function stopJapaneseSpeech(): void {
       // ignore unsupported environments
     }
   }
+  // Pastikan callback onDone yang sedang menunggu tetap terpanggil agar UI kuis tidak pernah membeku
+  flushPendingSpeechFinish()
 }
 
 export function speakJapanese(text: string, delayMs: number = 120, onDone?: () => void): void {
@@ -208,6 +219,9 @@ export function speakJapanese(text: string, delayMs: number = 120, onDone?: () =
   const finishOnce = () => {
     if (finished) return
     finished = true
+    if (pendingSpeechFinish === finishOnce) {
+      pendingSpeechFinish = null
+    }
     onDone?.()
   }
 
@@ -217,6 +231,7 @@ export function speakJapanese(text: string, delayMs: number = 120, onDone?: () =
   }
 
   stopJapaneseSpeech()
+  pendingSpeechFinish = finishOnce
 
   const runSpeak = () => {
     speechTimerId = null

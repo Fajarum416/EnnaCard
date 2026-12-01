@@ -1,6 +1,6 @@
 import { CHAR_TO_COL, TABLE, YOON_TABLE, type Kana, type Script } from '../data/kana'
 import { COMP_WORDS, WORDS } from '../data/words'
-import { sortDeckBySRS, type CardStat } from './srs'
+import { isDue, sortDeckBySRS, type CardStat } from './srs'
 
 const SMALL_KANA = 'ゃゅょャュョ'
 
@@ -110,4 +110,40 @@ export function buildDeck(s: Selection, opts?: DeckOptions | Rng): Card[] {
   if (!validWords.length) return []
   items = validWords.map((w) => ({ front: w[0], ans: w[1], note: w[2], kind: 'word' }))
   return shuffle(items, rng)
+}
+
+/**
+ * Mengumpulkan seluruh huruf Kana (Single + Yoon) yang sudah pernah dipelajari
+ * dan kini jatuh tempo (`isDue`) untuk langsung dilatih tanpa perlu memilih kolom.
+ */
+export function buildDueKanaDeck(
+  script: Script,
+  stats: Record<string, CardStat>,
+  now: number = Date.now(),
+  rng: Rng = Math.random,
+): Card[] {
+  const seen = new Set<string>()
+  const dueCards: Card[] = []
+
+  const pushIfDue = (c: Kana, kind: 'single' | 'comp') => {
+    const id = `${script}:${c.k}`
+    if (seen.has(id)) return
+    seen.add(id)
+    const stat = stats[id]
+    if (!stat || stat.ok + stat.no === 0 || !isDue(stat, now)) return
+    dueCards.push({ id, front: c.k, ans: c.r, note: '', kind })
+  }
+
+  for (const col of Object.values(TABLE[script])) {
+    for (const c of col) {
+      if (c) pushIfDue(c, 'single')
+    }
+  }
+  for (const col of Object.values(YOON_TABLE[script])) {
+    for (const c of col) {
+      pushIfDue(c, 'comp')
+    }
+  }
+
+  return sortDeckBySRS(dueCards, stats, now, rng)
 }

@@ -14,6 +14,7 @@
   --color-accent: var(--accent);
   --color-ok: var(--ok);
   --color-bad: var(--bad);
+  --font-sans: "Manrope", system-ui, sans-serif;
   --font-jp: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
 }
 
@@ -65,7 +66,7 @@ body {
   min-height: 100dvh;
   background-color: var(--bg);
   color: var(--ink);
-  font: 400 15px/1.5 "Ubuntu", system-ui, sans-serif;
+  font: 400 15px/1.5 "Manrope", system-ui, sans-serif;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -82,12 +83,13 @@ select,
   user-select: text;
 }
 
-.jp {
+.jp,
+.font-japanese {
   font-family: var(--font-jp);
 }
 
 .font-meaning {
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "Manrope", system-ui, sans-serif;
 }
 
 @layer base {

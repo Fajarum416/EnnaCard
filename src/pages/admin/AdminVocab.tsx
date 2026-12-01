@@ -36,7 +36,7 @@ const VOCAB_STEPS: DrawerStep[] = [
 ]
 
 export default function AdminVocab() {
-  const { vocabChapters, refresh } = useContentStore()
+  const { adminVocabChapters: vocabChapters, refresh } = useContentStore()
   const [level, setLevel] = useState<'n5' | 'n4'>('n5')
   const [selectedChapterId, setSelectedChapterId] = useState<string>('')
   const [chapterSearch, setChapterSearch] = useState('')
@@ -291,9 +291,12 @@ export default function AdminVocab() {
     })
   }
 
+  const makeUniqueWordSuffix = () =>
+    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+
   const resetWordFields = (lv: 'n5' | 'n4', chapterObj?: ManagedVocabChapter) => {
     const chNumForId = chapterObj?.chapter ?? 1
-    setWId(`${lv}-b${String(chNumForId).padStart(2, '0')}-${Date.now().toString().slice(-4)}`)
+    setWId(`${lv}-b${String(chNumForId).padStart(2, '0')}-${makeUniqueWordSuffix()}`)
     setWKanji('')
     setWKana('')
     setWRomaji('')
@@ -341,7 +344,7 @@ export default function AdminVocab() {
     setWChapterId(first?.id ?? '')
     if (wordMode === 'add') {
       const chNumForId = first?.chapter ?? 1
-      setWId(`${nextLv}-b${String(chNumForId).padStart(2, '0')}-${Date.now().toString().slice(-4)}`)
+      setWId(`${nextLv}-b${String(chNumForId).padStart(2, '0')}-${makeUniqueWordSuffix()}`)
     }
   }
 

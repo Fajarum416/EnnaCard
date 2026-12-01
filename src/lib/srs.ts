@@ -1,11 +1,21 @@
+import {
+  getCardRetrievability,
+  isShortTermLearningCard,
+  type FSRSCardSnapshot,
+  type ReviewRating,
+} from './fsrs'
+
+export type { FSRSCardSnapshot, ReviewRating }
+
 export interface CardStat {
   ok: number
   no: number
   box?: number
   lastReviewedAt?: number
+  fsrs?: FSRSCardSnapshot
 }
 
-/** Interval peninjauan dalam milidetik untuk tiap kotak Leitner (Box 1-5). */
+/** Interval peninjauan fallback (Leitner Box 1-5) untuk data lama tanpa state FSRS. */
 export const LEITNER_INTERVALS_MS: Record<number, number> = {
   1: 0, // Segera / hari yang sama
   2: 24 * 60 * 60 * 1000, // 1 hari
@@ -44,42 +54,79 @@ export function getBox(stat?: CardStat): number {
   return Math.max(1, Math.min(5, stat.box))
 }
 
-/** Menghitung Box baru setelah menjawab: benar naik 1 (maks 5), salah turun ke 1. */
+/** Menghitung Box baru secara Leitner (dipertahankan untuk kompatibilitas backward). */
 export function nextBox(currentBox: number, isCorrect: boolean): number {
   if (!isCorrect) return 1
   return Math.min(5, currentBox + 1)
 }
 
-/** Mengecek apakah kartu sudah jatuh tempo untuk ditinjau kembali (due). */
+/**
+ * Mengecek apakah kartu sudah jatuh tempo untuk ditinjau kembali (due).
+ * Memprioritaskan jadwal `due` presisi dari FSRS-7 bila tersedia, dengan fallback Leitner.
+ */
 export function isDue(stat?: CardStat, now: number = Date.now()): boolean {
-  if (!stat || !stat.lastReviewedAt) return true
+  if (!stat) return true
+  if (stat.fsrs) {
+    return stat.fsrs.due <= now
+  }
+  if (!stat.lastReviewedAt) return true
   const box = getBox(stat)
   const interval = LEITNER_INTERVALS_MS[box] ?? 0
   return stat.lastReviewedAt + interval <= now
 }
 
 /**
+ * Menentukan apakah sebuah review berhak memperbarui state FSRS:
+ * - Jawaban salah (`!isCorrect`) selalu dicatat sebagai lapse.
+ * - Kartu yang baru atau sudah jatuh tempo (`isDue`) selalu diperbarui.
+ * - Kartu dalam fase belajar jangka pendek (`Learning` / `Relearning`) tetap diperbarui
+ *   meski muncul kembali lebih cepat di antrean sesi yang sama atau pada fitur "Ulangi yang Salah".
+ * - Kartu `Review` jangka panjang yang belum jatuh tempo (mis. saat Latihan Bebas) ditahan
+ *   agar stabilitas tidak menggelembung akibat spam.
+ */
+export function shouldUpdateSRS(
+  stat: CardStat | undefined,
+  isCorrect: boolean,
+  now: number = Date.now(),
+): boolean {
+  if (!isCorrect) return true
+  if (isShortTermLearningCard(stat)) return true
+  return isDue(stat, now)
+}
+
+/**
  * Menghitung bobot prioritas kartu.
- * Kartu lemah (Box 1-2) atau yang sudah jatuh tempo (due) mendapat bobot lebih tinggi.
+ * - Jika kartu memiliki state FSRS-7: prioritas ditentukan dari status jatuh tempo (`due`),
+ *   peluang lupa (`1 - retrievability`), dan tingkat kesalahan.
+ * - Jika belum memiliki state FSRS: fallback ke bobot Box Leitner.
  */
 export function getCardPriority(stat?: CardStat, now: number = Date.now()): number {
   if (!stat) return 10 // Kartu baru belum pernah dicoba = prioritas tinggi
-  const box = getBox(stat)
-  const baseWeight = BOX_WEIGHTS[box] ?? 1
+
   const due = isDue(stat, now)
   const errorRate = stat.no / Math.max(1, stat.ok + stat.no)
-  
-  // Pengali jika due dan jika sering salah
+
+  if (stat.fsrs) {
+    const retrievability = getCardRetrievability(stat, now) ?? 0
+    // Semakin rendah retrievability, semakin besar urgensi untuk direview;
+    // kartu yang sudah jatuh tempo selalu diprioritaskan di atas kartu baru (10).
+    let priority = (1 - retrievability) * 10
+    if (due) priority += 12
+    if (stat.fsrs.lapses > 0 && errorRate >= 0.4) priority += 2
+    return priority
+  }
+
+  const box = getBox(stat)
+  const baseWeight = BOX_WEIGHTS[box] ?? 1
   let priority = baseWeight
   if (due) priority *= 2
   if (errorRate >= 0.4) priority += 2
-  
   return priority
 }
 
 /**
- * Mengurutkan kartu untuk sesi latihan dengan algoritma Leitner SRS:
- * Kartu dipilah berdasarkan urgensi (kartu jatuh tempo / box rendah didahulukan,
+ * Mengurutkan kartu untuk sesi latihan dengan algoritma SRS (FSRS-7 / fallback Leitner):
+ * Kartu dipilah berdasarkan urgensi (kartu jatuh tempo / peluang lupa tinggi didahulukan,
  * dengan sedikit jitter acak agar urutan tidak kaku).
  */
 export function sortDeckBySRS<T extends { id?: string }>(

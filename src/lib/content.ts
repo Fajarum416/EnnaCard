@@ -177,23 +177,24 @@ export async function fetchRemoteContent(includeDrafts: boolean = false): Promis
       words: wordsByCh.get(c.id) ?? [],
     }))
 
-    // Simpan ke cache Dexie (hanya versi published untuk siswa)
-    if (!includeDrafts) {
-      const cachedChapters: CachedVocabChapter[] = vocab.map((c) => ({
-        id: c.id,
-        level: c.level,
-        chapter: c.chapter,
-        title: c.title,
-        description: c.description,
-        published: c.published,
-      }))
-      await db.transaction('rw', db.cached_vocab_chapters, db.cached_vocab_words, async () => {
-        await db.cached_vocab_chapters.clear()
-        await db.cached_vocab_words.clear()
-        await db.cached_vocab_chapters.bulkPut(cachedChapters)
-        await db.cached_vocab_words.bulkPut(cachedWords)
-      })
-    }
+    // Simpan ke cache Dexie (hanya bab & kosakata published untuk siswa)
+    const publishedChList = (vChRes.data as any[]).filter((c) => c.published !== false)
+    const publishedChIds = new Set<string>(publishedChList.map((c) => String(c.id)))
+    const publishedCachedChapters: CachedVocabChapter[] = publishedChList.map((c) => ({
+      id: c.id,
+      level: c.level === 'n4' ? 'n4' : 'n5',
+      chapter: c.chapter,
+      title: c.title,
+      description: c.description || undefined,
+      published: true,
+    }))
+    const publishedCachedWords = cachedWords.filter((w) => publishedChIds.has(w.chapterId))
+    await db.transaction('rw', db.cached_vocab_chapters, db.cached_vocab_words, async () => {
+      await db.cached_vocab_chapters.clear()
+      await db.cached_vocab_words.clear()
+      await db.cached_vocab_chapters.bulkPut(publishedCachedChapters)
+      await db.cached_vocab_words.bulkPut(publishedCachedWords)
+    })
   }
 
   let kanji: ManagedKanjiChapter[] | null = null
@@ -229,22 +230,23 @@ export async function fetchRemoteContent(includeDrafts: boolean = false): Promis
       items: itemsByCh.get(c.id) ?? [],
     }))
 
-    if (!includeDrafts) {
-      const cachedChapters: CachedKanjiChapter[] = kanji.map((c) => ({
-        id: c.id,
-        level: c.level,
-        chapter: c.chapter,
-        title: c.title,
-        description: c.description,
-        published: c.published,
-      }))
-      await db.transaction('rw', db.cached_kanji_chapters, db.cached_kanji_items, async () => {
-        await db.cached_kanji_chapters.clear()
-        await db.cached_kanji_items.clear()
-        await db.cached_kanji_chapters.bulkPut(cachedChapters)
-        await db.cached_kanji_items.bulkPut(cachedItems)
-      })
-    }
+    const publishedKChList = (kChRes.data as any[]).filter((c) => c.published !== false)
+    const publishedKChIds = new Set<string>(publishedKChList.map((c) => String(c.id)))
+    const publishedCachedKChapters: CachedKanjiChapter[] = publishedKChList.map((c) => ({
+      id: c.id,
+      level: (c.level === 'n4' ? 'n4' : c.level === 'jft' ? 'jft' : 'n5') as KanjiLevel,
+      chapter: c.chapter,
+      title: c.title,
+      description: c.description || undefined,
+      published: true,
+    }))
+    const publishedCachedKItems = cachedItems.filter((item) => publishedKChIds.has(item.chapterId))
+    await db.transaction('rw', db.cached_kanji_chapters, db.cached_kanji_items, async () => {
+      await db.cached_kanji_chapters.clear()
+      await db.cached_kanji_items.clear()
+      await db.cached_kanji_chapters.bulkPut(publishedCachedKChapters)
+      await db.cached_kanji_items.bulkPut(publishedCachedKItems)
+    })
   }
 
   return { vocab, kanji }
@@ -331,17 +333,22 @@ export async function bulkUpsertVocabWords(
   words: VocabWord[],
   startSortOrder: number = 0,
   onProgress?: (done: number, total: number) => void,
+  existingOrderMap?: ReadonlyMap<string, number>,
 ): Promise<number> {
   const c = client()
   const BATCH_SIZE = 50
   const now = new Date().toISOString()
   let done = 0
+  let newOffset = 0
 
-  for (let i = 0; i < words.length; i += BATCH_SIZE) {
-    const chunk = words.slice(i, i + BATCH_SIZE).map((w, idx) => ({
-      id: w.id.trim(),
+  const prepared = words.map((w) => {
+    const cleanId = w.id.trim()
+    const preservedOrder = existingOrderMap?.get(cleanId)
+    const sortOrder = preservedOrder !== undefined ? preservedOrder : startSortOrder + newOffset++
+    return {
+      id: cleanId,
       chapter_id: chapterId,
-      sort_order: startSortOrder + i + idx,
+      sort_order: sortOrder,
       kanji: w.kanji?.trim() || null,
       kana: w.kana.trim(),
       romaji: (w.romaji ?? '').trim(),
@@ -350,11 +357,15 @@ export async function bulkUpsertVocabWords(
       example_jp: w.exampleJp?.trim() || null,
       example_id: w.exampleId?.trim() || null,
       updated_at: now,
-    }))
+    }
+  })
+
+  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+    const chunk = prepared.slice(i, i + BATCH_SIZE)
     const { error } = await c.from('vocab_words').upsert(chunk)
     if (error) throw new Error(`Gagal pada batch ${Math.floor(i / BATCH_SIZE) + 1}: ${error.message}`)
     done += chunk.length
-    onProgress?.(done, words.length)
+    onProgress?.(done, prepared.length)
   }
   return done
 }
@@ -438,17 +449,22 @@ export async function bulkUpsertKanjiItems(
   items: KanjiItem[],
   startSortOrder: number = 0,
   onProgress?: (done: number, total: number) => void,
+  existingOrderMap?: ReadonlyMap<string, number>,
 ): Promise<number> {
   const c = client()
   const BATCH_SIZE = 50
   const now = new Date().toISOString()
   let done = 0
+  let newOffset = 0
 
-  for (let i = 0; i < items.length; i += BATCH_SIZE) {
-    const chunk = items.slice(i, i + BATCH_SIZE).map((item, idx) => ({
-      id: item.id.trim(),
+  const prepared = items.map((item) => {
+    const cleanId = item.id.trim()
+    const preservedOrder = existingOrderMap?.get(cleanId)
+    const sortOrder = preservedOrder !== undefined ? preservedOrder : startSortOrder + newOffset++
+    return {
+      id: cleanId,
       chapter_id: chapterId,
-      sort_order: startSortOrder + i + idx,
+      sort_order: sortOrder,
       kanji: item.kanji.trim(),
       onyomi: item.onyomi.trim(),
       kunyomi: item.kunyomi.trim(),
@@ -457,11 +473,15 @@ export async function bulkUpsertKanjiItems(
       image_url: item.image?.trim() || null,
       examples: item.examples ?? [],
       updated_at: now,
-    }))
+    }
+  })
+
+  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+    const chunk = prepared.slice(i, i + BATCH_SIZE)
     const { error } = await c.from('kanji_items').upsert(chunk)
     if (error) throw new Error(`Gagal pada batch ${Math.floor(i / BATCH_SIZE) + 1}: ${error.message}`)
     done += chunk.length
-    onProgress?.(done, items.length)
+    onProgress?.(done, prepared.length)
   }
   return done
 }

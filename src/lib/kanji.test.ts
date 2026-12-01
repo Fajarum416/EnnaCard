@@ -27,38 +27,51 @@ describe('Kanji Data, Store & Quiz', () => {
     expect(all.length).toBeGreaterThanOrEqual(70)
   })
 
-  it('advances SRS box only when due and drops to box 1 on mistake', () => {
+  it('records FSRS answers, advances stability when reviewed on time, and drops to box 1 on mistake', () => {
     const kanjiId = 'n5-k01-01'
 
-    // First correct -> box 2
+    // First correct -> initializes FSRS state & box 2
     useKanjiStore.getState().recordAnswer(kanjiId, true)
     let stat = useKanjiStore.getState().getKanjiStat(kanjiId)
     expect(stat?.ok).toBe(1)
     expect(stat?.box).toBe(2)
+    expect(stat?.fsrs).toBeDefined()
+    const firstStability = stat!.fsrs!.stability
 
-    // Immediate second correct (not due) -> stays box 2
+    // Immediate second correct (not yet due) -> ok increments, FSRS stability stays unchanged (over-review guard)
     useKanjiStore.getState().recordAnswer(kanjiId, true)
     stat = useKanjiStore.getState().getKanjiStat(kanjiId)
     expect(stat?.ok).toBe(2)
-    expect(stat?.box).toBe(2)
+    expect(stat!.fsrs!.stability).toBe(firstStability)
 
-    // After 2 days (due for box 2) -> advances to box 3
+    // After 5 days (due) -> stability grows & box advances
+    const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000
     useKanjiStore.setState((s) => ({
       stats: {
         ...s.stats,
-        [kanjiId]: { ...s.stats[kanjiId]!, lastReviewedAt: Date.now() - 2 * 24 * 60 * 60 * 1000 },
+        [kanjiId]: {
+          ...s.stats[kanjiId]!,
+          lastReviewedAt: fiveDaysAgo,
+          fsrs: {
+            ...s.stats[kanjiId]!.fsrs!,
+            lastReview: fiveDaysAgo,
+            due: Date.now() - 1000,
+          },
+        },
       },
     }))
     useKanjiStore.getState().recordAnswer(kanjiId, true)
     stat = useKanjiStore.getState().getKanjiStat(kanjiId)
     expect(stat?.ok).toBe(3)
-    expect(stat?.box).toBe(3)
+    expect(stat!.fsrs!.stability).toBeGreaterThan(firstStability)
+    expect(stat!.box).toBeGreaterThanOrEqual(3)
 
-    // Wrong answer -> drops to box 1
+    // Wrong answer -> drops to box 1 and increments lapses
     useKanjiStore.getState().recordAnswer(kanjiId, false)
     stat = useKanjiStore.getState().getKanjiStat(kanjiId)
     expect(stat?.no).toBe(1)
     expect(stat?.box).toBe(1)
+    expect(stat?.fsrs?.lapses).toBeGreaterThanOrEqual(1)
   })
 
   it('calculates chapter stats accurately', () => {

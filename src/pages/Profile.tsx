@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../store/useAuth'
+import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../store/useAuth'
 import { showToast } from '../store/useToast'
 
 interface ProfileProps {
@@ -46,6 +46,7 @@ function resizeImageToAvatarDataUrl(file: File, size: number = 192): Promise<str
 export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
   const user = useAuth((s) => s.user)
   const role = useAuth((s) => s.role)
+  const profile = useAuth((s) => s.profile)
   const updateProfile = useAuth((s) => s.updateProfile)
 
   const [editModalOpen, setEditModalOpen] = useState(false)
@@ -56,12 +57,9 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
 
   if (!user) return <Navigate to="/" replace />
 
-  const fullName = user.user_metadata?.full_name || 'Pelajar'
+  const fullName = resolveDisplayName(user, profile, 'Pelajar')
   const email = user.email || '-'
-  const avatarUrl =
-    user.user_metadata?.avatar_url ||
-    user.user_metadata?.picture ||
-    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
+  const avatarUrl = resolveAvatarUrl(user, profile, 'User')
   const providerRaw = (user.app_metadata?.provider as string | undefined) || 'email'
   const providerLabel = providerRaw.charAt(0).toUpperCase() + providerRaw.slice(1)
   const joinedAt = user.created_at

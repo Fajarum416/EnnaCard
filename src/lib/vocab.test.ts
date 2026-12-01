@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { useVocabStore } from '../store/useVocabStore'
 import { getChapter, getChaptersByLevel, getAllWords } from '../data/vocab'
-import { generateQuizOptions } from './vocabQuiz'
+import { generateQuizOptions, pickVocabQuizDirection } from './vocabQuiz'
 
 describe('Vocabulary Data & Store', () => {
   beforeEach(() => {
@@ -29,40 +29,53 @@ describe('Vocabulary Data & Store', () => {
     expect(all.length).toBeGreaterThan(0)
   })
 
-  it('records correct answer and advances SRS box only when due in useVocabStore', () => {
+  it('records FSRS answers, advances stability when reviewed on time, and drops to box 1 on mistake', () => {
     const wordId = 'n5-b01-01'
 
-    // First correct answer -> box 2
+    // First correct answer -> initializes FSRS state & box 2
     useVocabStore.getState().recordAnswer(wordId, true)
     let stat = useVocabStore.getState().getWordStat(wordId)
     expect(stat).toBeDefined()
     expect(stat?.ok).toBe(1)
     expect(stat?.no).toBe(0)
     expect(stat?.box).toBe(2)
+    expect(stat?.fsrs).toBeDefined()
+    const firstStability = stat!.fsrs!.stability
 
-    // Immediate second correct answer (not yet due) -> stays in box 2
+    // Immediate second correct answer (not yet due) -> ok increments, FSRS stability stays unchanged (over-review guard)
     useVocabStore.getState().recordAnswer(wordId, true)
     stat = useVocabStore.getState().getWordStat(wordId)
     expect(stat?.ok).toBe(2)
-    expect(stat?.box).toBe(2)
+    expect(stat!.fsrs!.stability).toBe(firstStability)
 
-    // Simulate 2 days passing (now due for box 2 -> 1 day interval) -> advances to box 3
+    // Simulate 5 days passing so the card is due -> stability grows & box advances
+    const fiveDaysAgo = Date.now() - 5 * 24 * 60 * 60 * 1000
     useVocabStore.setState((s) => ({
       stats: {
         ...s.stats,
-        [wordId]: { ...s.stats[wordId]!, lastReviewedAt: Date.now() - 2 * 24 * 60 * 60 * 1000 },
+        [wordId]: {
+          ...s.stats[wordId]!,
+          lastReviewedAt: fiveDaysAgo,
+          fsrs: {
+            ...s.stats[wordId]!.fsrs!,
+            lastReview: fiveDaysAgo,
+            due: Date.now() - 1000,
+          },
+        },
       },
     }))
     useVocabStore.getState().recordAnswer(wordId, true)
     stat = useVocabStore.getState().getWordStat(wordId)
     expect(stat?.ok).toBe(3)
-    expect(stat?.box).toBe(3)
+    expect(stat!.fsrs!.stability).toBeGreaterThan(firstStability)
+    expect(stat!.box).toBeGreaterThanOrEqual(3)
 
-    // Incorrect answer -> drops to box 1 immediately
+    // Incorrect answer -> drops to box 1 immediately and increments lapses
     useVocabStore.getState().recordAnswer(wordId, false)
     stat = useVocabStore.getState().getWordStat(wordId)
     expect(stat?.no).toBe(1)
     expect(stat?.box).toBe(1)
+    expect(stat?.fsrs?.lapses).toBeGreaterThanOrEqual(1)
   })
 
   it('calculates chapter stats accurately', () => {
@@ -97,5 +110,15 @@ describe('Vocabulary Data & Store', () => {
 
     const uniqueMeanings = new Set(options.map((o) => o.meaning.trim().toLowerCase()))
     expect(uniqueMeanings.size).toBe(4)
+
+    // Bidirectional id_to_jp options also have unique Japanese forms
+    const jpOptions = generateQuizOptions(target, ch.words, 4, Math.random, 'id_to_jp')
+    expect(jpOptions.length).toBe(4)
+    expect(new Set(jpOptions.map((o) => (o.kanji || o.kana).trim().toLowerCase())).size).toBe(4)
+
+    const dir0 = pickVocabQuizDirection(target, ch.words, 0)
+    const dir1 = pickVocabQuizDirection(target, ch.words, 1)
+    expect(dir0).toBe('jp_to_id')
+    expect(dir1).toBe('id_to_jp')
   })
 })

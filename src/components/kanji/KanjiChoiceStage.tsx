@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
-import { generateKanjiQuizOptions } from '../../lib/kanjiQuiz'
+import {
+  KANJI_CHOICE_DIRECTION_LABELS,
+  generateKanjiQuizOptions,
+  getKanjiDisplayReading,
+  pickKanjiChoiceDirection,
+  type KanjiChoiceDirection,
+} from '../../lib/kanjiQuiz'
+import { getVocabMeaningSize } from '../../lib/cardTextSize'
 import {
   playCorrectSound,
   playWrongSound,
@@ -13,7 +20,7 @@ interface KanjiChoiceStageProps {
   pool: KanjiItem[]
   itemIndex: number
   totalItems: number
-  onResult: (item: KanjiItem, isCorrect: boolean) => void
+  onResult: (item: KanjiItem, isCorrect: boolean, direction?: KanjiChoiceDirection) => void
   onNext: () => void
 }
 
@@ -28,9 +35,14 @@ export function KanjiChoiceStage({
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null)
   const autoTimerRef = useRef<number | null>(null)
 
+  const direction = useMemo(
+    () => pickKanjiChoiceDirection(item, pool, itemIndex),
+    [item, pool, itemIndex],
+  )
+
   const options = useMemo(
-    () => generateKanjiQuizOptions(item, pool, 4),
-    [item, pool],
+    () => generateKanjiQuizOptions(item, pool, 4, Math.random, direction),
+    [item, pool, direction],
   )
 
   useEffect(() => {
@@ -53,7 +65,7 @@ export function KanjiChoiceStage({
       playWrongSound()
       triggerHaptic('error')
     }
-    onResult(item, isCorrect)
+    onResult(item, isCorrect, direction)
 
     autoTimerRef.current = window.setTimeout(() => {
       onNext()
@@ -80,6 +92,13 @@ export function KanjiChoiceStage({
     return () => window.removeEventListener('keydown', onKeyDown)
   })
 
+  const promptHint =
+    direction === 'meaning_to_kanji'
+      ? 'Pilih huruf Kanji yang sesuai dengan arti di atas'
+      : direction === 'kanji_to_reading'
+        ? 'Pilih cara baca (Onyomi / Kunyomi) yang tepat'
+        : 'Pilih arti yang paling tepat untuk Kanji di atas'
+
   return (
     <div className="space-y-4 overflow-hidden">
       <AnimatePresence mode="wait">
@@ -92,8 +111,8 @@ export function KanjiChoiceStage({
           className="bg-panel border-2 border-line rounded-3xl h-[230px] sm:h-[270px] p-4 sm:p-7 flex flex-col justify-between text-center shadow-sm"
         >
           <div className="w-full grid grid-cols-3 items-center text-xs text-muted">
-            <span className="justify-self-start badge badge-soft badge-primary badge-sm font-semibold">
-              Pilihan Ganda
+            <span className="justify-self-start badge badge-soft badge-primary badge-sm font-semibold whitespace-nowrap">
+              {KANJI_CHOICE_DIRECTION_LABELS[direction]}
             </span>
             <span className="justify-self-center font-bold text-ink tabular-nums">
               {itemIndex + 1} <span className="font-normal text-muted">/ {totalItems}</span>
@@ -101,14 +120,20 @@ export function KanjiChoiceStage({
             <span className="justify-self-end hidden sm:inline">Tekan 1–4</span>
           </div>
 
-          <div className="flex-1 flex flex-col items-center justify-center">
-            <div className="text-6xl sm:text-8xl font-black text-ink font-japanese leading-none">
-              {item.kanji}
-            </div>
+          <div className="flex-1 flex flex-col items-center justify-center px-2">
+            {direction === 'meaning_to_kanji' ? (
+              <div className={`${getVocabMeaningSize(item.meaning)} font-black text-accent font-meaning leading-snug break-words max-w-2xl`}>
+                {item.meaning}
+              </div>
+            ) : (
+              <div className="text-6xl sm:text-8xl font-normal text-ink font-japanese leading-none">
+                {item.kanji}
+              </div>
+            )}
           </div>
 
           <div className="text-xs font-medium text-muted">
-            Pilih arti yang paling tepat untuk Kanji di atas
+            {promptHint}
           </div>
         </motion.div>
       </AnimatePresence>
@@ -150,7 +175,13 @@ export function KanjiChoiceStage({
               <span className="w-6 h-6 rounded-lg bg-pill border border-line text-xs font-bold flex items-center justify-center shrink-0 text-ink">
                 {idx + 1}
               </span>
-              <span className="break-words leading-snug font-meaning">{opt.meaning}</span>
+              {direction === 'meaning_to_kanji' ? (
+                <span className="text-2xl sm:text-3xl font-medium font-japanese leading-none">{opt.kanji}</span>
+              ) : direction === 'kanji_to_reading' ? (
+                <span className="break-words leading-snug font-japanese font-medium">{getKanjiDisplayReading(opt) || '-'}</span>
+              ) : (
+                <span className="break-words leading-snug font-meaning">{opt.meaning}</span>
+              )}
             </motion.button>
           )
         })}

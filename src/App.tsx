@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { supabaseEnabled } from './lib/supabase'
 import { initCapacitorListeners, isNativeApp, syncNativeStatusBar } from './lib/capacitor'
-import { startSync } from './lib/sync'
-import { useAuth } from './store/useAuth'
+import { startSync, syncNow } from './lib/sync'
+import { resolveAvatarUrl, resolveDisplayName, useAuth } from './store/useAuth'
 import { useSelection } from './store/useSelection'
 import { useVocabStore } from './store/useVocabStore'
 import { useKanjiStore } from './store/useKanjiStore'
@@ -28,7 +28,9 @@ import KanjiPractice from './pages/kanji/KanjiPractice'
 import { InstallPrompt } from './components/InstallPrompt'
 import { GoogleSignInModal, googleClientId } from './components/GoogleSignInModal'
 import { ToastContainer } from './components/ToastContainer'
-import { showToast } from './store/useToast'
+import { showToast, useToast } from './store/useToast'
+import { computeDueSummary } from './lib/fsrsReminder'
+import { initNotificationListeners, scheduleFsrsReminderNotification } from './lib/notifications'
 import { isQuizSfxEnabled, setQuizSfxEnabled, stopJapaneseSpeech } from './lib/quizFeedback'
 
 function AppContent() {
@@ -65,11 +67,29 @@ function AppContent() {
     showToast(m, 'info')
   }
 
-  const { user, role, loading, init, signIn, signOut, deleteAccount } = useAuth()
+  const { user, role, profile, loading, init, signIn, signOut, deleteAccount } = useAuth()
+  const userDisplayName = resolveDisplayName(user, profile, 'Pelajar')
+  const userAvatarUrl = resolveAvatarUrl(user, profile, 'User')
   const { resetOnLogout } = useSelection()
   const { theme, toggleTheme } = useTheme()
+  const [syncReady, setSyncReady] = useState(!supabaseEnabled)
   useEffect(() => init(), [init])
   useEffect(() => startSync(), [])
+  useEffect(() => {
+    if (loading) return
+    if (!user || !navigator.onLine) {
+      setSyncReady(true)
+      return
+    }
+    let cancelled = false
+    setSyncReady(false)
+    void syncNow().finally(() => {
+      if (!cancelled) setSyncReady(true)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [loading, user?.id])
   useEffect(() => {
     void useContentStore.getState().init()
   }, [])
@@ -77,12 +97,131 @@ function AppContent() {
     void syncNativeStatusBar(theme)
   }, [theme])
   useEffect(() => {
+    return initNotificationListeners((to) => navigate(to))
+  }, [navigate])
+
+  const kanaStats = useSelection((s) => s.stats)
+  const vocabStats = useVocabStore((s) => s.stats)
+  const kanjiStats = useKanjiStore((s) => s.stats)
+  const vocabChapters = useContentStore((s) => s.vocabChapters)
+  const kanjiChapters = useContentStore((s) => s.kanjiChapters)
+  const lastNotifiedKeyRef = useRef<string>('')
+
+  useEffect(() => {
+    if (loading || !syncReady) return
+    void scheduleFsrsReminderNotification(false)
+    if (location.pathname.startsWith('/admin')) {
+      useToast.getState().dismissByTag('fsrs-reminder')
+      return
+    }
+
+    const isOnTargetRoute = (targetTo: string) => {
+      const [targetPath] = targetTo.split('?')
+      return window.location.pathname === targetPath
+    }
+
+    const checkAndNotify = () => {
+      const summary = computeDueSummary({
+        kanaStats,
+        vocabStats,
+        kanjiStats,
+        vocabChapters,
+        kanjiChapters,
+      })
+
+      if (summary.totalDue > 0 && summary.primaryTarget) {
+        // Jika pengguna sudah berada di salah satu halaman target yang sedang jatuh tempo, tutup notif pengingat
+        if (summary.targets.some((t) => isOnTargetRoute(t.to))) {
+          useToast.getState().dismissByTag('fsrs-reminder')
+          lastNotifiedKeyRef.current = ''
+          return
+        }
+
+        const topTargets = summary.targets.slice(0, 3)
+        const notifyKey = topTargets.map((t) => `${t.to}:${t.dueCount}`).join('|')
+        if (lastNotifiedKeyRef.current === notifyKey) return
+        lastNotifiedKeyRef.current = notifyKey
+
+        const isSingle = topTargets.length === 1
+        const kind = summary.primaryTarget.kind
+        showToast({
+          title: isSingle
+            ? kind === 'vocab'
+              ? 'Waktunya Ulang Flashcard'
+              : kind === 'kanji'
+                ? 'Waktunya Ulang Kuis'
+                : 'Waktunya Ulang Latihan'
+            : 'Waktunya Ulang FSRS',
+          message: isSingle
+            ? `Ada ${summary.totalDue} kartu jatuh tempo di ${summary.primaryTarget.label}.`
+            : `Ada ${summary.totalDue} kartu jatuh tempo (${topTargets.map((t) => `${t.label}: ${t.dueCount}`).join(', ')}).`,
+          type: 'info',
+          actions: topTargets.map((t) => ({
+            label: isSingle
+              ? t.kind === 'vocab'
+                ? 'Buka Flashcard'
+                : t.kind === 'kanji'
+                  ? 'Mulai Kuis'
+                  : 'Mulai Latihan'
+              : t.label,
+            to: t.to,
+          })),
+          persistent: true,
+          tag: 'fsrs-reminder',
+        })
+        return
+      }
+
+      // Reset key jika semua kartu sudah tuntas sehingga gelombang jatuh tempo berikutnya bisa memicu toast lagi
+      useToast.getState().dismissByTag('fsrs-reminder')
+      lastNotifiedKeyRef.current = ''
+    }
+
+    const summary = computeDueSummary({
+      kanaStats,
+      vocabStats,
+      kanjiStats,
+      vocabChapters,
+      kanjiChapters,
+    })
+
+    if (summary.totalDue > 0 && summary.primaryTarget) {
+      if (summary.targets.some((t) => isOnTargetRoute(t.to))) {
+        useToast.getState().dismissByTag('fsrs-reminder')
+        lastNotifiedKeyRef.current = ''
+        return
+      }
+      const immediateTimer = window.setTimeout(checkAndNotify, 600)
+      return () => window.clearTimeout(immediateTimer)
+    }
+
+    useToast.getState().dismissByTag('fsrs-reminder')
+    if (summary.nextFutureDueAt !== null) {
+      // Batasi maksimum 24 jam per siklus timer untuk mencegah signed 32-bit integer overflow (~24,8 hari) pada setTimeout
+      const MAX_SAFE_TIMER_MS = 24 * 60 * 60 * 1000
+      const rawWaitMs = Math.max(500, summary.nextFutureDueAt - Date.now() + 200)
+      const waitMs = Math.min(rawWaitMs, MAX_SAFE_TIMER_MS)
+      const dueTimer = window.setTimeout(checkAndNotify, waitMs)
+      return () => window.clearTimeout(dueTimer)
+    }
+
+    lastNotifiedKeyRef.current = ''
+  }, [loading, syncReady, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, location.pathname, location.search])
+  useEffect(() => {
     return initCapacitorListeners({
       onBeforeBack: () => {
         const openDialog = document.querySelector('dialog[open]') as HTMLDialogElement | null
         if (openDialog) {
           openDialog.close()
           return true
+        }
+        const daisyOpenModal = document.querySelector('dialog.modal-open') as HTMLDialogElement | null
+        if (daisyOpenModal) {
+          const backdrop = daisyOpenModal.querySelector('.modal-backdrop') as HTMLElement | null
+          if (backdrop) {
+            backdrop.click()
+            return true
+          }
         }
         if (loginModalOpen) {
           setLoginModalOpen(false)
@@ -122,6 +261,8 @@ function AppContent() {
     resetOnLogout()
     useVocabStore.getState().resetOnLogout()
     useKanjiStore.getState().resetOnLogout()
+    useToast.getState().dismissByTag('fsrs-reminder')
+    void scheduleFsrsReminderNotification(false)
     navigate('/hiragana/flashcard', { replace: true })
   }
 
@@ -138,6 +279,8 @@ function AppContent() {
       resetOnLogout()
       useVocabStore.getState().resetOnLogout()
       useKanjiStore.getState().resetOnLogout()
+      useToast.getState().dismissByTag('fsrs-reminder')
+      void scheduleFsrsReminderNotification(false)
       navigate('/hiragana/flashcard', { replace: true })
     }
     toast(err ? `Gagal menghapus akun: ${err}` : 'Akun berhasil dihapus')
@@ -254,13 +397,9 @@ function AppContent() {
                   className="w-7 h-7 rounded-full overflow-hidden ring-2 ring-line hover:ring-accent transition-all shrink-0 cursor-pointer"
                 >
                   <img
-                    alt={user.user_metadata?.full_name ?? user.email ?? 'Profil'}
+                    alt={userDisplayName}
                     className="w-full h-full object-cover"
-                    src={
-                      user.user_metadata?.avatar_url ||
-                      user.user_metadata?.picture ||
-                      `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
-                    }
+                    src={userAvatarUrl}
                   />
                 </div>
                 <ul
@@ -270,7 +409,7 @@ function AppContent() {
                   <li className="menu-title px-3 py-2 border-b border-line mb-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-ink text-xs truncate">
-                        {user.user_metadata?.full_name || 'Pelajar'}
+                        {userDisplayName}
                       </span>
                       {role === 'admin' ? (
                         <span className="badge badge-soft badge-warning badge-xs font-bold shrink-0">Admin</span>
@@ -538,6 +677,29 @@ function AppContent() {
               </NavLink>
             )}
 
+            {/* Desktop SFX Mute Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleSfx}
+              title={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
+              aria-label={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
+              className="hidden sm:inline-flex items-center justify-center p-1.5 text-ink hover:text-accent transition-colors bg-transparent border-0 cursor-pointer"
+            >
+              {sfxEnabled ? (
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <line x1="23" y1="9" x2="17" y2="15" />
+                  <line x1="17" y1="9" x2="23" y2="15" />
+                </svg>
+              )}
+            </button>
+
             {/* Desktop Theme Toggle using swap swap-rotate */}
             <label className="hidden sm:inline-grid swap swap-rotate cursor-pointer p-1 text-ink hover:text-accent transition-colors">
               {/* this hidden checkbox controls the state */}
@@ -576,16 +738,12 @@ function AppContent() {
                   className="flex items-center gap-2.5 h-10 md:h-11 pl-2 pr-3 md:pr-3.5 rounded-xl bg-pill/70 hover:bg-pill border border-line text-ink cursor-pointer transition-colors"
                 >
                   <img
-                    alt={user.user_metadata?.full_name ?? user.email ?? 'Profile'}
-                    src={
-                      user.user_metadata?.avatar_url ||
-                      user.user_metadata?.picture ||
-                      `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
-                    }
+                    alt={userDisplayName}
+                    src={userAvatarUrl}
                     className="w-7 h-7 md:w-8 md:h-8 rounded-full object-cover border border-line shrink-0"
                   />
                   <span className="text-sm md:text-base font-semibold max-w-[160px] truncate hidden md:inline">
-                    {user.user_metadata?.full_name || 'Pelajar'}
+                    {userDisplayName}
                   </span>
                   <svg className="w-4 h-4 text-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                     <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
@@ -598,7 +756,7 @@ function AppContent() {
                   <li className="menu-title px-3 py-2 border-b border-line mb-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-ink text-sm md:text-base truncate">
-                        {user.user_metadata?.full_name || 'Pelajar'}
+                        {userDisplayName}
                       </span>
                       {role === 'admin' ? (
                         <span className="badge badge-soft badge-warning badge-xs sm:badge-sm font-bold shrink-0">Admin</span>
@@ -729,7 +887,7 @@ function AppContent() {
                     onClick={toggleSfx}
                     title={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
                     aria-label={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
-                    className="w-9 h-9 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
+                    className="w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink flex items-center justify-center cursor-pointer transition-all"
                   >
                     {sfxEnabled ? (
                       <svg className="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -748,7 +906,7 @@ function AppContent() {
 
                   {/* Mobile Drawer Theme Toggle Button */}
                   <label
-                    className="swap swap-rotate w-9 h-9 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink cursor-pointer transition-colors"
+                    className="swap swap-rotate w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink cursor-pointer transition-all"
                     title={theme === 'dark' ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
                     aria-label="Ubah tema terang atau gelap"
                   >
@@ -779,7 +937,7 @@ function AppContent() {
                     type="button"
                     onClick={() => setMobileOpen(false)}
                     aria-label="Tutup Menu"
-                    className="w-9 h-9 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
+                    className="w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink flex items-center justify-center cursor-pointer transition-all"
                   >
                     <svg
                       className="fill-current w-4 h-4"

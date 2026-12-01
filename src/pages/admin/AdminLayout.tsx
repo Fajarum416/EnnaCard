@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, Navigate, useLocation } from 'react-router-dom'
 import { Logo } from '../../components/Logo'
-import { useAuth } from '../../store/useAuth'
+import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../../store/useAuth'
 import { useTheme } from '../../store/useTheme'
 
 const SIDEBAR_STORAGE_KEY = 'enna_admin_sidebar_collapsed'
@@ -101,7 +101,7 @@ interface AdminLayoutProps {
 }
 
 export default function AdminLayout({ onLogout }: AdminLayoutProps) {
-  const { user, role, loading } = useAuth()
+  const { user, role, profile, loading } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -144,11 +144,8 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
   }
 
   const breadcrumbs = getBreadcrumbs(location.pathname)
-  const displayName = user.user_metadata?.full_name || 'Admin'
-  const avatarUrl =
-    user.user_metadata?.avatar_url ||
-    user.user_metadata?.picture ||
-    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'Admin')}`
+  const displayName = resolveDisplayName(user, profile, 'Admin')
+  const avatarUrl = resolveAvatarUrl(user, profile, 'Admin')
 
   const renderSidebarContent = (isCollapsed: boolean, onNavigate?: () => void) => (
     <div className="flex flex-col h-full">

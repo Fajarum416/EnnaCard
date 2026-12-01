@@ -122,9 +122,12 @@ export function KanjiMatchStage({
       setShakeKanjiId(kanjiId)
 
       const firstWrongForItem = !attemptedWrongIds.has(targetId)
-      if (firstWrongForItem) {
-        setAttemptedWrongIds((prev) => new Set(prev).add(targetId))
-      }
+      setAttemptedWrongIds((prev) => {
+        const next = new Set(prev)
+        next.add(targetId)
+        next.add(kanjiId)
+        return next
+      })
       onResult(targetItem, false, firstWrongForItem)
 
       window.setTimeout(() => {
@@ -320,7 +323,7 @@ export function KanjiMatchStage({
                         : 'bg-pill/70 hover:bg-pill border-line text-ink hover:border-accent/60'
                   }`}
                 >
-                  <span className="text-xl sm:text-4xl font-black font-japanese leading-none">
+                  <span className="text-xl sm:text-4xl font-medium font-japanese leading-none">
                     {item.kanji}
                   </span>
                   {readingHint && (

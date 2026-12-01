@@ -147,18 +147,22 @@ export function BulkImportDrawer({
     setProgress({ done: 0, total: toWrite.length })
     try {
       if (kind === 'vocab') {
+        const orderMap = new Map(existingWords.map((w, idx) => [w.id, idx]))
         await bulkUpsertVocabWords(
           chapterId,
           toWrite as VocabWord[],
           existingWords.length,
           (done, total) => setProgress({ done, total }),
+          orderMap,
         )
       } else {
+        const orderMap = new Map(existingItems.map((it, idx) => [it.id, idx]))
         await bulkUpsertKanjiItems(
           chapterId,
           toWrite as KanjiItem[],
           existingItems.length,
           (done, total) => setProgress({ done, total }),
+          orderMap,
         )
       }
       setResult({ added, updated, skipped, errors })

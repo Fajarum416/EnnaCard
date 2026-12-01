@@ -1,4 +1,5 @@
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { motion } from 'motion/react'
 import { SlidingTabs } from '../../components/Segmented'
 import { useContentStore } from '../../store/useContentStore'
 import { useVocabStore } from '../../store/useVocabStore'
@@ -69,7 +70,13 @@ export default function VocabHome() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <motion.div
+          key={level}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2 }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+        >
           {chapters.map((ch) => {
             const stats = getChapterStats(ch.words)
             const percentLearned = Math.round((stats.learned / ch.words.length) * 100) || 0
@@ -102,7 +109,7 @@ export default function VocabHome() {
                 {/* Progress & Stats */}
                 <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
                   <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
-                    <span>Progres: {stats.learned}/{ch.words.length} dihafal</span>
+                    <span>Dipelajari: {stats.learned}/{ch.words.length}</span>
                     <span>Akurasi: {stats.accuracy}%</span>
                   </div>
 
@@ -129,7 +136,7 @@ export default function VocabHome() {
               </div>
             )
           })}
-        </div>
+        </motion.div>
       )}
     </div>
   )
