@@ -4,6 +4,7 @@ import { SlidingTabs } from '../../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../../data/kana'
 import { type KanjiLevel } from '../../data/kanji'
 import { fetchUserDetail, resetProgress, setDisabled, setRole, type MaterialSessionRow, type UserDetail } from '../../lib/admin'
+import { formatLearningLevel, formatModuleLabel } from '../../lib/learningPreferences'
 import { TOTAL_CARDS, masteryLevel, percent, streak, type Level, type ProgressRow } from '../../lib/mastery'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
@@ -115,7 +116,7 @@ function MaterialSessionsTable({ title, rows }: { title: string; rows: MaterialS
                                 d.mode === 'flashcard' ? 'badge-soft badge-accent' : 'badge-soft badge-primary'
                               }`}
                             >
-                              {d.mode === 'flashcard' ? 'Flashcard FSRS' : 'Kuis'}
+                              {d.mode === 'flashcard' ? 'Flashcard FSRS' : 'Quiz'}
                             </span>
                           )}
                           {d.stages?.match && (
@@ -374,6 +375,21 @@ export default function AdminUserDetail() {
                 <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-ink">
                   🔥 Beruntun: {userStreak} hari
                 </span>
+                {profile.learning_level && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent font-semibold">
+                    Level: {formatLearningLevel(profile.learning_level)}
+                  </span>
+                )}
+                {profile.teacher_name && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-ink">
+                    Sensei: {profile.teacher_name}
+                  </span>
+                )}
+                {Array.isArray(profile.enabled_modules) && profile.enabled_modules.length > 0 && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-muted">
+                    Modul: {profile.enabled_modules.map((m) => formatModuleLabel(m)).join(', ')}
+                  </span>
+                )}
               </div>
             </div>
           </div>

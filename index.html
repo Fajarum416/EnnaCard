@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="light" class="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -23,10 +23,12 @@
         if (parsed && parsed.state && parsed.state.theme) theme = parsed.state.theme;
       }
       document.documentElement.setAttribute('data-theme', theme);
-      if (theme === 'light') {
-        document.documentElement.classList.add('light');
-      } else {
+      if (theme === 'dark') {
+        document.documentElement.classList.remove('light');
         document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.classList.add('light');
       }
       var metaThemeColor = document.querySelector('meta[name="theme-color"]');
       if (metaThemeColor) {

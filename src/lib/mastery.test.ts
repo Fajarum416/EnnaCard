@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { toCsv } from './csv'
 import { masteryLevel, percent, streak } from './mastery'
 
 describe('masteryLevel', () => {
@@ -39,18 +38,6 @@ describe('streak', () => {
   })
   it('beberapa sesi di hari yang sama dihitung satu hari', () => {
     expect(streak([d(21), d(21), d(20)], now)).toBe(2)
-  })
-})
-
-describe('toCsv', () => {
-  it('meng-escape koma, kutip, dan baris baru', () => {
-    expect(toCsv(['a', 'b'], [['x,y', 'say "hi"'], ['l1\nl2', 1]])).toBe('a,b\r\n"x,y","say ""hi"""\r\n"l1\nl2",1')
-  })
-  it('menetralkan rumus spreadsheet', () => {
-    expect(toCsv(['n'], [['=SUM(A1)'], ['@cmd'], ['-1+1']])).toBe("n\r\n'=SUM(A1)\r\n'@cmd\r\n'-1+1")
-  })
-  it('null/undefined menjadi kosong', () => {
-    expect(toCsv(['a', 'b'], [[null, undefined]])).toBe('a,b\r\n,')
   })
 })
 

@@ -12,7 +12,6 @@ interface Actions {
   setScript: (s: Script) => void
   setMode: (m: Mode) => void
   setComp: (c: boolean) => void
-  setSrsMode: (enabled: boolean) => void
   toggleCol: (script: Script, id: string) => void
   toggleYoon: (script: Script, id: string) => void
   selectAll: (script: Script) => void
@@ -52,12 +51,15 @@ export const useSelection = create<AppState>()(
         setScript: (script) => set({ script }),
         setMode: (mode) => set({ mode }),
         setComp: (comp) => set({ comp }),
-        setSrsMode: (srsMode) => set({ srsMode }),
         toggleCol: (script, id) => set((s) => ({ sel: { ...s.sel, [script]: toggle(s.sel[script], id) } })),
         toggleYoon: (script, id) => set((s) => ({ selY: { ...s.selY, [script]: toggle(s.selY[script], id) } })),
         selectAll: (script) => patch(script, [...YOON_IDS], [...COL_IDS]),
         clearAll: (script) => patch(script, [], []),
-        useDefault: (script) => patch(script, ['ki'], ['a']),
+        useDefault: (script) =>
+          set((s) => ({
+            sel: { ...s.sel, [script]: s.sel[script].length > 0 ? s.sel[script] : ['a'] },
+            selY: { ...s.selY, [script]: s.selY[script].length > 0 ? s.selY[script] : ['ki'] },
+          })),
         setStats: (stats) => set({ stats }),
         applySelection: (s) => set({ ...s }),
         resetOnLogout: () =>
@@ -66,8 +68,8 @@ export const useSelection = create<AppState>()(
             mode: 'char',
             comp: false,
             srsMode: true,
-            sel: { hiragana: [], katakana: [] },
-            selY: { hiragana: [], katakana: [] },
+            sel: { hiragana: ['a'], katakana: ['a'] },
+            selY: { hiragana: ['ki'], katakana: ['ki'] },
             stats: {},
           }),
         record: (id, correct, rating) =>

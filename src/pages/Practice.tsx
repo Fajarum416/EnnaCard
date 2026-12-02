@@ -220,16 +220,21 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
         <p className="mb-5 text-base">
           {word ? 'Tidak ada kata yang cocok dengan kolom yang dipilih.' : 'Belum ada kolom yang dipilih.'}
           <br />
-          Pilih kolom di Beranda, atau mulai dengan kolom a.
+          Pilih kelompok huruf di Daftar {script === 'hiragana' ? 'Hiragana' : 'Katakana'}, atau mulai langsung dengan kolom dasar.
         </p>
         <div className="flex justify-center gap-3 flex-wrap">
-          <Link
-            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
-            to={backUrl}
-            onClick={() => useSelection.getState().useDefault(script)}
+          <button
+            type="button"
+            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 cursor-pointer inline-block transition-all"
+            onClick={() => {
+              const st = useSelection.getState()
+              st.setScript(script)
+              st.useDefault(script)
+              dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })
+            }}
           >
-            Gunakan kolom a
-          </Link>
+            Gunakan kolom dasar
+          </button>
           <Link
             className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
             to={backUrl}
@@ -409,7 +414,13 @@ export default function Practice() {
   const location = useLocation()
   const mode = useSelection((s) => s.mode)
   const comp = useSelection((s) => s.comp)
+  const setScript = useSelection((s) => s.setScript)
   const onlyDue = new URLSearchParams(location.search).get('due') === '1'
+  useEffect(() => {
+    if (script === 'hiragana' || script === 'katakana') {
+      setScript(script)
+    }
+  }, [script, setScript])
   if (script !== 'hiragana' && script !== 'katakana') return <Navigate to="/" replace />
   return (
     <>

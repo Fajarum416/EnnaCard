@@ -28,6 +28,24 @@ export function buildDueFlashcardQueue<T extends { id: string }>(
 }
 
 /**
+ * Menghitung jumlah kartu yang sudah pernah dipelajari (`ok + no > 0`)
+ * dan saat ini sudah jatuh tempo (`isDue`) untuk kebutuhan banner Soft Nudge.
+ */
+export function countLearnedDueItems<T extends { id: string }>(
+  items: T[],
+  stats: Record<string, CardStat>,
+  now: number = Date.now(),
+): number {
+  let count = 0
+  for (const item of items) {
+    const stat = stats[item.id]
+    if (!stat || stat.ok + stat.no === 0) continue
+    if (isDue(stat, now)) count++
+  }
+  return count
+}
+
+/**
  * Memajukan antrean sesi Flashcard FSRS setelah siswa memilih rating:
  * - `again` (Lupa): menyelipkan kartu kembali ke antrean (`reinsertOffset` posisi ke depan)
  *   agar diulang di sesi yang sama sampai siswa ingat.

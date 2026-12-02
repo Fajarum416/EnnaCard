@@ -71,7 +71,7 @@ const fsrsSchedulerDefinition = defineScheduler({
   .use(schedulerMaximumIntervalMiddleware)
   .use(schedulerMonotonicIntervalMiddleware)
 
-export const fsrsScheduler = fsrsSchedulerDefinition.create({
+const fsrsScheduler = fsrsSchedulerDefinition.create({
   config: {
     weights: Array.from(FSRS7_DEFAULT_WEIGHTS),
     fractionalDays: true,

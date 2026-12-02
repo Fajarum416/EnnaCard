@@ -7,8 +7,7 @@ import {
   type ManagedKanjiChapter,
   type ManagedVocabChapter,
 } from '../lib/content'
-import type { KanjiItem, KanjiLevel } from '../data/kanji/types'
-import type { VocabWord } from '../data/vocab/types'
+import type { KanjiLevel } from '../data/kanji/types'
 import { isRemoteUrl, pruneOrphanMedia } from '../lib/mediaCache'
 
 interface ContentState {
@@ -24,11 +23,7 @@ interface ContentState {
   init: () => Promise<void>
   refresh: (includeDrafts?: boolean) => Promise<void>
   getVocabByLevel: (level: 'n5' | 'n4') => ManagedVocabChapter[]
-  getVocabChapter: (level: 'n5' | 'n4', chapter: number) => ManagedVocabChapter | undefined
-  getAllVocabWords: () => VocabWord[]
   getKanjiByLevel: (level: KanjiLevel) => ManagedKanjiChapter[]
-  getKanjiChapter: (level: KanjiLevel, chapter: number) => ManagedKanjiChapter | undefined
-  getAllKanjiItems: () => KanjiItem[]
 }
 
 const initialVocab = getBuiltInVocabChapters()
@@ -104,15 +99,5 @@ export const useContentStore = create<ContentState>((set, get) => ({
 
   getVocabByLevel: (level) => get().vocabChapters.filter((c) => c.level === level),
 
-  getVocabChapter: (level, chapter) =>
-    get().vocabChapters.find((c) => c.level === level && c.chapter === chapter),
-
-  getAllVocabWords: () => get().vocabChapters.flatMap((c) => c.words),
-
   getKanjiByLevel: (level) => get().kanjiChapters.filter((c) => c.level === level),
-
-  getKanjiChapter: (level, chapter) =>
-    get().kanjiChapters.find((c) => c.level === level && c.chapter === chapter),
-
-  getAllKanjiItems: () => get().kanjiChapters.flatMap((c) => c.items),
 }))

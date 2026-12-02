@@ -4,6 +4,13 @@ import { Browser } from '@capacitor/browser'
 import { supabase } from '../lib/supabase'
 import { db } from '../lib/db'
 import { isNativeApp, NATIVE_AUTH_REDIRECT_URL } from '../lib/capacitor'
+import {
+  ALL_LEARNING_MODULES,
+  normalizeEnabledModules,
+  normalizeLearningLevel,
+  type LearningLevel,
+  type LearningModule,
+} from '../lib/learningPreferences'
 import { useSelection } from './useSelection'
 import { useVocabStore } from './useVocabStore'
 import { useKanjiStore } from './useKanjiStore'
@@ -13,6 +20,10 @@ export type Role = 'user' | 'admin'
 export interface UserProfileMeta {
   displayName: string | null
   avatarUrl: string | null
+  teacherName: string | null
+  learningLevel: LearningLevel
+  enabledModules: LearningModule[]
+  onboardingCompleted: boolean
 }
 
 interface AuthState {
@@ -21,12 +32,21 @@ interface AuthState {
   role: Role | null
   /** Profil yang tersimpan di tabel `public.profiles` (bebas dari batas ukuran JWT header). */
   profile: UserProfileMeta | null
+  profileLoaded: boolean
   loading: boolean
   /** Mulai mendengarkan sesi. Mengembalikan fungsi untuk berhenti. */
   init: () => () => void
   signIn: () => Promise<void>
   signInWithGoogleIdToken: (token: string, nonce?: string) => Promise<string | null>
   updateProfile: (input: { fullName?: string; avatarUrl?: string }) => Promise<string | null>
+  saveLearningPreferences: (input: {
+    displayName?: string
+    avatarUrl?: string
+    teacherName?: string
+    learningLevel: LearningLevel
+    enabledModules: LearningModule[]
+    onboardingCompleted?: boolean
+  }) => Promise<string | null>
   signOut: () => Promise<void>
   deleteAccount: () => Promise<string | null>
 }
@@ -48,37 +68,88 @@ export function resolveAvatarUrl(user: User | null, profile?: UserProfileMeta | 
   )
 }
 
+function isMissingProfileColumnError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false
+  if (err.code === '42703' || err.code === 'PGRST204') return true
+  return /column .* does not exist/i.test(err.message ?? '')
+}
+
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
   role: null,
   profile: null,
+  profileLoaded: false,
   loading: supabase !== null,
   init: () => {
     if (!supabase) {
-      set({ loading: false })
+      set({ loading: false, profileLoaded: true })
       return () => {}
     }
     const client = supabase
-    const loadProfileAndRole = (uid: string | undefined) => {
+    let loadedUid: string | undefined
+    let loadSeq = 0
+
+    const loadProfileAndRole = (uid: string | undefined, silent: boolean = false) => {
       if (!uid) {
-        set({ role: null, profile: null })
+        loadedUid = undefined
+        loadSeq++
+        set({ role: null, profile: null, profileLoaded: true })
         return
+      }
+      const seq = ++loadSeq
+      const isSameUser = loadedUid === uid
+      loadedUid = uid
+      if (!silent && !isSameUser) {
+        set({ profileLoaded: false })
       }
       void client
         .from('profiles')
-        .select('role, display_name, avatar_url')
+        .select('role, display_name, avatar_url, teacher_name, learning_level, enabled_modules, onboarding_completed')
         .eq('id', uid)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(async ({ data, error }) => {
+          if (seq !== loadSeq) return
+          if (isMissingProfileColumnError(error)) {
+            const legacy = await client
+              .from('profiles')
+              .select('role, display_name, avatar_url')
+              .eq('id', uid)
+              .maybeSingle()
+            if (seq !== loadSeq) return
+            set({
+              role: legacy.data?.role === 'admin' ? 'admin' : 'user',
+              profile: legacy.data
+                ? {
+                    displayName: (legacy.data.display_name as string | null) ?? null,
+                    avatarUrl: (legacy.data.avatar_url as string | null) ?? null,
+                    teacherName: null,
+                    learningLevel: 'beginner',
+                    enabledModules: [...ALL_LEARNING_MODULES],
+                    onboardingCompleted: true,
+                  }
+                : null,
+              profileLoaded: true,
+            })
+            return
+          }
+
           set({
             role: data?.role === 'admin' ? 'admin' : 'user',
             profile: data
               ? {
                   displayName: (data.display_name as string | null) ?? null,
                   avatarUrl: (data.avatar_url as string | null) ?? null,
+                  teacherName: (data.teacher_name as string | null) ?? null,
+                  learningLevel: normalizeLearningLevel(data.learning_level),
+                  enabledModules: normalizeEnabledModules(data.enabled_modules),
+                  onboardingCompleted: Boolean(data.onboarding_completed),
                 }
               : null,
+            profileLoaded: true,
           })
+        }, () => {
+          // Jaringan gagal: jangan biarkan aplikasi tertahan di layar muat
+          if (seq === loadSeq) set({ profileLoaded: true })
         })
     }
 
@@ -99,7 +170,10 @@ export const useAuth = create<AuthState>((set, get) => ({
         }
       }
       set({ user: session?.user ?? null, loading: false })
-      loadProfileAndRole(session?.user.id)
+      if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        return
+      }
+      loadProfileAndRole(session?.user.id, loadedUid === session?.user.id)
       if (event === 'SIGNED_IN' && session) {
         const meta = session.user.user_metadata
         const oauthAvatar = ((meta?.avatar_url || meta?.picture || null) as string | null)
@@ -126,7 +200,7 @@ export const useAuth = create<AuthState>((set, get) => ({
               .from('profiles')
               .update(patch)
               .eq('id', session.user.id)
-              .then(() => loadProfileAndRole(session.user.id))
+              .then(() => loadProfileAndRole(session.user.id, true))
           })
       }
     })
@@ -175,7 +249,6 @@ export const useAuth = create<AuthState>((set, get) => ({
       if (!isDataUrlAvatar) {
         metadataUpdate.avatar_url = trimmedAvatar
       } else if (String(currentUser.user_metadata?.avatar_url ?? '').startsWith('data:')) {
-        // Bersihkan sisa Data URL lama dari JWT jika sebelumnya pernah tersimpan
         metadataUpdate.avatar_url = null
       }
     }
@@ -206,9 +279,82 @@ export const useAuth = create<AuthState>((set, get) => ({
         profile: {
           displayName: trimmedName ?? prevProfile?.displayName ?? null,
           avatarUrl: trimmedAvatar ?? prevProfile?.avatarUrl ?? null,
+          teacherName: prevProfile?.teacherName ?? null,
+          learningLevel: prevProfile?.learningLevel ?? 'beginner',
+          enabledModules: prevProfile?.enabledModules ?? [...ALL_LEARNING_MODULES],
+          onboardingCompleted: prevProfile?.onboardingCompleted ?? true,
         },
       })
     }
+
+    return null
+  },
+  saveLearningPreferences: async ({
+    displayName,
+    avatarUrl,
+    teacherName,
+    learningLevel,
+    enabledModules,
+    onboardingCompleted = true,
+  }) => {
+    if (!supabase) return 'Supabase belum dikonfigurasi'
+    const currentUser = get().user
+    if (!currentUser) return 'Sesi login tidak ditemukan'
+
+    const safeModules = normalizeEnabledModules(enabledModules)
+    const cleanTeacher = teacherName?.trim() || null
+    const cleanDisplayName = displayName?.trim()
+    const cleanAvatar = avatarUrl?.trim()
+
+    const metadataUpdate: Record<string, string | null> = {}
+    if (cleanDisplayName) metadataUpdate.full_name = cleanDisplayName
+    if (cleanAvatar && !cleanAvatar.startsWith('data:')) {
+      metadataUpdate.avatar_url = cleanAvatar
+    } else if (cleanAvatar?.startsWith('data:') && String(currentUser.user_metadata?.avatar_url ?? '').startsWith('data:')) {
+      metadataUpdate.avatar_url = null
+    }
+
+    if (Object.keys(metadataUpdate).length > 0) {
+      const { data, error: metaErr } = await supabase.auth.updateUser({
+        data: metadataUpdate,
+      })
+      if (!metaErr && data.user) {
+        set({ user: data.user })
+      }
+    }
+
+    const patch: Record<string, unknown> = {
+      teacher_name: cleanTeacher,
+      learning_level: learningLevel,
+      enabled_modules: safeModules,
+      onboarding_completed: onboardingCompleted,
+    }
+    if (cleanDisplayName) {
+      patch.display_name = cleanDisplayName
+    }
+    if (cleanAvatar) {
+      patch.avatar_url = cleanAvatar
+    }
+
+    const { error } = await supabase
+      .from('profiles')
+      .update(patch)
+      .eq('id', currentUser.id)
+
+    if (error) return error.message
+
+    const prevProfile = get().profile
+    set({
+      profile: {
+        displayName: cleanDisplayName ?? prevProfile?.displayName ?? null,
+        avatarUrl: cleanAvatar ?? prevProfile?.avatarUrl ?? null,
+        teacherName: cleanTeacher,
+        learningLevel,
+        enabledModules: safeModules,
+        onboardingCompleted,
+      },
+      profileLoaded: true,
+    })
 
     return null
   },

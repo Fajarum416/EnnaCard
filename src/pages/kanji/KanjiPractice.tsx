@@ -3,6 +3,8 @@ import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { SlidingTabs } from '../../components/Segmented'
 import { type KanjiItem, type KanjiLevel } from '../../data/kanji'
+import { isGuestChapterUnlocked } from '../../lib/learningPreferences'
+import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
 import { useKanjiStore } from '../../store/useKanjiStore'
 import { recordKanjiAnswersBatch, queueKanjiSession } from '../../lib/sync'
@@ -37,7 +39,9 @@ import { prefetchChapterMedia } from '../../lib/mediaCache'
 
 type PracticeMode = 'flashcard' | 'quiz'
 
-export default function KanjiPractice() {
+export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
+  const user = useAuth((s) => s.user)
+  const authLoading = useAuth((s) => s.loading)
   const { level = 'n5', chapter = '1' } = useParams<{ level: string; chapter: string }>()
   const navigate = useNavigate()
   const location = useLocation()
@@ -167,9 +171,14 @@ export default function KanjiPractice() {
     celebratedRef.current = false
   }, [])
 
-  // Initialize or reset items when chapterData or URL mode/key changes
+  // Initialize or reset items only when route/chapter/query changes (ignore background content store ref refreshes)
+  const initializedSessionKeyRef = useRef('')
   useEffect(() => {
     if (!chapterData) return
+    const sessionKey = `${validLevel}:${chapterNum}:${location.key}:${location.search}`
+    if (initializedSessionKeyRef.current === sessionKey) return
+    initializedSessionKeyRef.current = sessionKey
+
     const params = new URLSearchParams(location.search)
     const targetMode: PracticeMode = params.get('mode') === 'quiz' ? 'quiz' : 'flashcard'
     const onlyDue = targetMode === 'quiz' && params.get('due') === '1'
@@ -191,7 +200,7 @@ export default function KanjiPractice() {
     startedAtRef.current = Date.now()
     responseTimerRef.current.reset()
     sessionSavedRef.current = false
-  }, [chapterData, initQuizPlan, location.key, location.search])
+  }, [chapterData, validLevel, chapterNum, initQuizPlan, location.key, location.search])
 
   const kanjiStats = useKanjiStore((s) => s.stats)
   const currentItem: KanjiItem | undefined = items[currentIndex]
@@ -417,6 +426,37 @@ export default function KanjiPractice() {
     )
   }
 
+  if (!authLoading && !user && !isGuestChapterUnlocked(kanjiChapters, validLevel, chapterNum)) {
+    return (
+      <div className="w-full max-w-md mx-auto bg-panel border border-line rounded-2xl p-6 text-center my-10 space-y-4 shadow-sm">
+        <div className="text-3xl">🔒</div>
+        <h2 className="text-lg sm:text-xl font-bold text-ink m-0">Bab Terkunci di Mode Tamu</h2>
+        <p className="text-xs sm:text-sm text-muted m-0 leading-relaxed">
+          Mode Tamu hanya membuka Bab 1 tiap level Kanji. Masuk dengan akun Google untuk membuka{' '}
+          <strong className="text-ink">{chapterData.title}</strong> dan menyimpan progres belajarmu.
+        </p>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
+          {onLogin && (
+            <button
+              type="button"
+              onClick={onLogin}
+              className="btn btn-sm sm:btn-md w-full sm:w-auto bg-accent hover:opacity-90 text-white border-0 rounded-xl font-bold px-5 cursor-pointer"
+            >
+              Masuk dengan Google
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate(backUrl)}
+            className="btn btn-sm sm:btn-md w-full sm:w-auto btn-ghost border border-line text-ink rounded-xl px-4 cursor-pointer"
+          >
+            Kembali ke Daftar Bab
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="w-full space-y-6">
       <KanjiCorrectOverlay triggerKey={correctPulseKey} />
@@ -452,7 +492,7 @@ export default function KanjiPractice() {
           inactiveButtonClassName="text-muted hover:text-ink"
           options={[
             { value: 'flashcard', label: 'Flashcard' },
-            { value: 'quiz', label: 'Kuis' },
+            { value: 'quiz', label: 'Quiz' },
           ]}
         />
       </div>
@@ -467,9 +507,9 @@ export default function KanjiPractice() {
         >
           <div className="text-center space-y-1">
             <div className="text-2xl sm:text-3xl">🎉</div>
-            <h2 className="text-lg sm:text-xl font-bold text-ink">Kuis Selesai!</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-ink">Quiz Selesai!</h2>
             <p className="text-[11px] sm:text-xs text-muted">
-              Anda telah menyelesaikan putaran kuis Kanji untuk {chapterData.title}.
+              Anda telah menyelesaikan putaran Quiz Kanji untuk {chapterData.title}.
             </p>
           </div>
 
@@ -569,7 +609,7 @@ export default function KanjiPractice() {
               onClick={() => handleRestartQuiz(false)}
               className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-4 font-bold cursor-pointer"
             >
-              Mulai Kuis 1 Bab Penuh
+              Mulai Quiz 1 Bab Penuh
             </button>
             <Link
               to={backUrl}
@@ -741,7 +781,7 @@ export default function KanjiPractice() {
                   </span>
                 ) : (
                   <span className="font-medium text-muted whitespace-nowrap">
-                    Kuis Pilihan Ganda
+                    Quiz Pilihan Ganda
                   </span>
                 )}
               </div>
@@ -863,10 +903,10 @@ export default function KanjiPractice() {
         </>
       )}
 
-      {/* Modal Konfirmasi Keluar dari Kuis */}
+      {/* Modal Konfirmasi Keluar dari Quiz */}
       <dialog id="confirm_exit_kanji_quiz_modal" className={`modal ${confirmExitAction !== null ? 'modal-open' : ''}`}>
         <div className="modal-box bg-panel border border-line text-ink max-w-md">
-          <h3 className="font-bold text-lg text-ink">Kuis Sedang Berjalan</h3>
+          <h3 className="font-bold text-lg text-ink">Quiz Sedang Berjalan</h3>
           <p className="py-3 text-sm text-muted">
             {quizPlan ? (
               <>
@@ -875,11 +915,11 @@ export default function KanjiPractice() {
                   Tahap {Math.max(1, quizPlan.stages.indexOf(transitionNextStage ?? activeStage) + 1)} dari{' '}
                   {quizPlan.stages.length}
                 </strong>{' '}
-                (akurasi sementara <strong className="text-ink">{accuracy}%</strong>). Jika keluar sekarang, sesi kuis
+                (akurasi sementara <strong className="text-ink">{accuracy}%</strong>). Jika keluar sekarang, sesi Quiz
                 ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?
               </>
             ) : (
-              'Jika keluar sekarang, sesi kuis ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?'
+              'Jika keluar sekarang, sesi Quiz ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?'
             )}
           </p>
           <div className="modal-action border-t border-line pt-3 flex gap-2">
@@ -888,14 +928,14 @@ export default function KanjiPractice() {
               className="btn btn-sm sm:btn-md btn-ghost border border-line text-ink hover:bg-pill font-semibold rounded-xl cursor-pointer"
               onClick={() => setConfirmExitAction(null)}
             >
-              Lanjut Kuis
+              Lanjut Quiz
             </button>
             <button
               type="button"
               className="btn btn-sm sm:btn-md bg-error hover:opacity-90 text-white border-0 font-semibold rounded-xl cursor-pointer"
               onClick={handleConfirmExit}
             >
-              Ya, Keluar Kuis
+              Ya, Keluar Quiz
             </button>
           </div>
         </div>

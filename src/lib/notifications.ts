@@ -1,6 +1,7 @@
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { isNativeApp } from './capacitor'
 import { computeDueSummary } from './fsrsReminder'
+import { useAuth } from '../store/useAuth'
 import { useContentStore } from '../store/useContentStore'
 import { useKanjiStore } from '../store/useKanjiStore'
 import { useSelection } from '../store/useSelection'
@@ -11,7 +12,7 @@ const MIN_DELAY_MS = 60_000
 const FALLBACK_DELAY_MS = 4 * 60 * 60 * 1000
 
 /** Meminta izin notifikasi di Android (hanya saat berjalan sebagai aplikasi native). */
-export async function ensureNotificationPermission(askIfPrompt: boolean = false): Promise<boolean> {
+async function ensureNotificationPermission(askIfPrompt: boolean = false): Promise<boolean> {
   if (!isNativeApp()) return false
   try {
     const status = await LocalNotifications.checkPermissions()
@@ -34,12 +35,15 @@ export async function scheduleFsrsReminderNotification(askPermission: boolean = 
   if (!granted) return
 
   const now = Date.now()
+  const { user, role, profile } = useAuth.getState()
+  const enabledModules = user && role !== 'admin' ? profile?.enabledModules : undefined
   const summary = computeDueSummary({
     kanaStats: useSelection.getState().stats,
     vocabStats: useVocabStore.getState().stats,
     kanjiStats: useKanjiStore.getState().stats,
     vocabChapters: useContentStore.getState().vocabChapters,
     kanjiChapters: useContentStore.getState().kanjiChapters,
+    enabledModules,
     now,
   })
 
@@ -68,13 +72,13 @@ export async function scheduleFsrsReminderNotification(askPermission: boolean = 
     activeTarget.kind === 'vocab'
       ? 'Waktunya Ulang Flashcard!'
       : activeTarget.kind === 'kanji'
-        ? 'Waktunya Ulang Kuis Kanji!'
+        ? 'Waktunya Ulang Quiz Kanji!'
         : 'Waktunya Ulang Latihan Kana!'
   const actionNoun =
     activeTarget.kind === 'vocab'
       ? 'flashcard'
       : activeTarget.kind === 'kanji'
-        ? 'kuis'
+        ? 'quiz'
         : 'latihan'
 
   try {

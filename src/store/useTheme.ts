@@ -23,7 +23,7 @@ const getInitialTheme = (): Theme => {
   return 'light'
 }
 
-export const applyTheme = (theme: Theme) => {
+const applyTheme = (theme: Theme) => {
   if (typeof document === 'undefined') return
   document.documentElement.setAttribute('data-theme', theme)
   if (theme === 'dark') {

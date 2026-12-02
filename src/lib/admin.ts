@@ -1,6 +1,17 @@
 import { supabase } from './supabase'
 import type { SessionDetails } from './sessionDetails'
 import { TOTAL_CARDS, percent, type ProgressRow } from './mastery'
+import type { LearningLevel, LearningModule } from './learningPreferences'
+
+function isMissingProfileColumnError(message: string): boolean {
+  const lower = message.toLowerCase()
+  return (
+    lower.includes('42703') ||
+    lower.includes('pgrst204') ||
+    (lower.includes('column') && lower.includes('does not exist')) ||
+    lower.includes('could not find the')
+  )
+}
 
 function client() {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi')
@@ -29,6 +40,9 @@ export interface AdminUser {
   disabled: boolean
   created_at: string
   last_login_at: string | null
+  teacher_name?: string | null
+  learning_level?: LearningLevel | null
+  enabled_modules?: LearningModule[] | null
   hiraganaPct: number
   katakanaPct: number
   vocabMastered: number
@@ -37,12 +51,27 @@ export interface AdminUser {
 
 export async function fetchUsers(): Promise<AdminUser[]> {
   const c = client()
-  const [profiles, mastery, materialRpc] = await Promise.all([
-    c.from('profiles').select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at').order('created_at', { ascending: false }),
+  const [profilesInit, mastery, materialRpc] = await Promise.all([
+    c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .order('created_at', { ascending: false }),
     c.from('user_mastery').select('user_id, script, mastered'),
     c.rpc('admin_material_mastery'),
   ])
+  let profiles = profilesInit as {
+    data: Array<Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered'>> | null
+    error: { message: string } | null
+  }
+  if (profiles.error && isMissingProfileColumnError(profiles.error.message)) {
+    const fallback = await c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at')
+      .order('created_at', { ascending: false })
+    profiles = fallback as typeof profiles
+  }
   if (profiles.error) throw new Error(profiles.error.message)
+  if (!profiles.data) return []
   if (mastery.error) throw new Error(mastery.error.message)
   const m = new Map<string, number>()
   for (const r of mastery.data) m.set(`${r.user_id}:${r.script}`, Number(r.mastered))
@@ -116,8 +145,12 @@ export interface UserDetail {
 
 export async function fetchUserDetail(id: string): Promise<UserDetail> {
   const c = client()
-  const [p, prog, ses, vp, vs, kp, ks] = await Promise.all([
-    c.from('profiles').select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at').eq('id', id).maybeSingle(),
+  const [pInit, prog, ses, vp, vs, kp, ks] = await Promise.all([
+    c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .eq('id', id)
+      .maybeSingle(),
     c.from('card_progress').select('kana_id, ok, no, box').eq('user_id', id),
     c.from('study_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(500),
     c.from('vocab_progress').select('word_id, ok, no, box').eq('user_id', id),
@@ -125,6 +158,15 @@ export async function fetchUserDetail(id: string): Promise<UserDetail> {
     c.from('kanji_progress').select('kanji_id, ok, no, box').eq('user_id', id),
     c.from('kanji_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
   ])
+  let p = pInit as { data: UserDetail['profile'] | null; error: { message: string } | null }
+  if (p.error && isMissingProfileColumnError(p.error.message)) {
+    const fallback = await c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at')
+      .eq('id', id)
+      .maybeSingle()
+    p = fallback as typeof p
+  }
   if (p.error) throw new Error(p.error.message)
   if (!p.data) throw new Error('Pengguna tidak ditemukan')
   if (prog.error) throw new Error(prog.error.message)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceFlashcardQueue, buildDueFlashcardQueue } from './fsrsQueue'
+import { advanceFlashcardQueue, buildDueFlashcardQueue, countLearnedDueItems } from './fsrsQueue'
 import type { CardStat } from './srs'
 
 const HOUR_MS = 60 * 60 * 1000
@@ -56,5 +56,41 @@ describe('FSRS Flashcard Queue', () => {
     const step5 = advanceFlashcardQueue(step4.nextQueue, step4.nextIndex, 'good')
     expect(step5.isComplete).toBe(true)
     expect(step5.nextQueue).toEqual([])
+  })
+
+  it('countLearnedDueItems hanya menghitung kartu yang sudah dipelajari dan jatuh tempo', () => {
+    const now = Date.UTC(2026, 0, 5, 12, 0, 0)
+    const items = [
+      { id: 'new-no-stat' },
+      { id: 'new-zero-count' },
+      { id: 'learned-due' },
+      { id: 'relearning-due' },
+      { id: 'learned-future' },
+    ]
+    const stats: Record<string, CardStat> = {
+      'new-zero-count': { ok: 0, no: 0 },
+      'learned-due': makeFsrsStat(now - HOUR_MS),
+      'relearning-due': {
+        ok: 1,
+        no: 1,
+        box: 1,
+        lastReviewedAt: now - 11 * 60 * 1000,
+        fsrs: {
+          due: now - 60 * 1000, // 10 menit Relearning sudah lewat
+          stability: 1,
+          stabilityFast: 1,
+          difficulty: 6,
+          reps: 2,
+          lapses: 1,
+          state: 3, // State.Relearning
+          learningSteps: 0,
+          scheduledDays: 0,
+          lastReview: now - 11 * 60 * 1000,
+        },
+      },
+      'learned-future': makeFsrsStat(now + 2 * DAY_MS),
+    }
+
+    expect(countLearnedDueItems(items, stats, now)).toBe(2)
   })
 })

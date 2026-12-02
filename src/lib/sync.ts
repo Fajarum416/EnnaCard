@@ -4,6 +4,7 @@ import type { SessionDetails } from './sessionDetails'
 import type { CardStat } from './srs'
 import { supabase } from './supabase'
 import { parseSelection, pickSelection } from './settings'
+import { isGuestModeActive } from './learningPreferences'
 import { useAuth } from '../store/useAuth'
 import { useContentStore } from '../store/useContentStore'
 import { useSelection } from '../store/useSelection'
@@ -63,9 +64,7 @@ async function ensureUserIsolation(userId: string): Promise<void> {
     useSelection.getState().setStats({})
     useVocabStore.getState().setStats({})
     useKanjiStore.getState().setStats({})
-    lastPushed = ''
-    settingsDirty = false
-    hasLoadedRemoteSettings = false
+    resetSyncStateOnLogout()
     await Promise.allSettled([
       db.pending_answers.where('userId').equals('').delete(),
       db.pending_sessions.where('userId').equals('').delete(),
@@ -74,6 +73,8 @@ async function ensureUserIsolation(userId: string): Promise<void> {
       db.pending_kanji_answers.where('userId').equals('').delete(),
       db.pending_kanji_sessions.where('userId').equals('').delete(),
     ])
+  } else if (!prevUserId) {
+    resetSyncStateOnLogout()
   }
 
   try {
@@ -83,8 +84,13 @@ async function ensureUserIsolation(userId: string): Promise<void> {
   }
 }
 
+function isGuestSession(): boolean {
+  return !useAuth.getState().user && isGuestModeActive()
+}
+
 /** Mencatat satu jawaban kana: update stats lokal (FSRS-7), lalu masuk antrean untuk dikirim ke server. */
 export async function recordAnswer(kanaId: string, correct: boolean, rating?: ReviewRating): Promise<void> {
+  if (isGuestSession()) return
   useSelection.getState().record(kanaId, correct, rating)
   const stat = useSelection.getState().stats[kanaId]
   await db.pending_answers.add({
@@ -107,6 +113,7 @@ export async function recordVocabAnswer(
   correct: boolean,
   rating?: ReviewRating,
 ): Promise<void> {
+  if (isGuestSession()) return
   useVocabStore.getState().recordAnswer(wordId, correct, rating)
   const stat = useVocabStore.getState().stats[wordId]
   await db.pending_vocab_answers.add({
@@ -134,6 +141,7 @@ export interface SessionInput {
 }
 
 export async function queueSession(s: SessionInput): Promise<void> {
+  if (isGuestSession()) return
   await db.pending_sessions.add({ ...s, userId: useAuth.getState().user?.id ?? '' })
   void syncNow()
 }
@@ -149,31 +157,8 @@ export interface VocabSessionInput {
 }
 
 export async function queueVocabSession(s: VocabSessionInput): Promise<void> {
+  if (isGuestSession()) return
   await db.pending_vocab_sessions.add({ ...s, userId: useAuth.getState().user?.id ?? '' })
-  void syncNow()
-}
-
-/** Mencatat satu jawaban kanji: update stats lokal (FSRS-7), lalu masuk antrean sync ke tabel kanji_progress. */
-export async function recordKanjiAnswer(
-  kanjiId: string,
-  level: string,
-  chapter: number,
-  correct: boolean,
-  rating?: ReviewRating,
-): Promise<void> {
-  useKanjiStore.getState().recordAnswer(kanjiId, correct, rating)
-  const stat = useKanjiStore.getState().stats[kanjiId]
-  await db.pending_kanji_answers.add({
-    userId: useAuth.getState().user?.id ?? '',
-    kanjiId,
-    level,
-    chapter,
-    correct,
-    rating: rating ?? (correct ? 'good' : 'again'),
-    box: stat?.box,
-    fsrs: stat?.fsrs,
-    at: Date.now(),
-  })
   void syncNow()
 }
 
@@ -187,7 +172,7 @@ export interface KanjiBatchAnswerInput {
 
 /** Mencatat sekumpulan jawaban kanji sekaligus (1 transaksi Dexie & 1 kali pemicu sync). */
 export async function recordKanjiAnswersBatch(entries: KanjiBatchAnswerInput[]): Promise<void> {
-  if (entries.length === 0) return
+  if (isGuestSession() || entries.length === 0) return
   const userId = useAuth.getState().user?.id ?? ''
   const now = Date.now()
   const store = useKanjiStore.getState()
@@ -221,6 +206,7 @@ export interface KanjiSessionInput {
 }
 
 export async function queueKanjiSession(s: KanjiSessionInput): Promise<void> {
+  if (isGuestSession()) return
   await db.pending_kanji_sessions.add({ ...s, userId: useAuth.getState().user?.id ?? '' })
   void syncNow()
 }
@@ -479,6 +465,15 @@ let applyingRemoteSettings = false
 let hasLoadedRemoteSettings = false
 let settingsDebounceTimer: number | undefined
 
+function resetSyncStateOnLogout(): void {
+  lastPushed = ''
+  settingsDirty = false
+  applyingRemoteSettings = false
+  hasLoadedRemoteSettings = false
+  window.clearTimeout(settingsDebounceTimer)
+  settingsDebounceTimer = undefined
+}
+
 async function pushSettings(): Promise<void> {
   const user = useAuth.getState().user
   if (!supabase || !user || !navigator.onLine) return
@@ -660,6 +655,11 @@ export function startSync(): () => void {
   if (navigator.onLine && useAuth.getState().user) {
     void syncNow()
   }
+  const unsubscribeAuth = useAuth.subscribe((state, prevState) => {
+    if (prevState.user && !state.user) {
+      resetSyncStateOnLogout()
+    }
+  })
   const unsubscribeSelection = useSelection.subscribe((state) => {
     if (applyingRemoteSettings || !useAuth.getState().user) return
     const json = JSON.stringify(pickSelection(state))
@@ -678,6 +678,7 @@ export function startSync(): () => void {
     if (navigator.onLine && useAuth.getState().user) void syncNow()
   }, 60_000)
   return () => {
+    unsubscribeAuth()
     unsubscribeSelection()
     window.clearTimeout(settingsDebounceTimer)
     window.removeEventListener('online', onOnline)
@@ -693,9 +694,7 @@ export async function clearAllLocalProgress(): Promise<void> {
   useSelection.getState().setStats({})
   useVocabStore.getState().setStats({})
   useKanjiStore.getState().setStats({})
-  lastPushed = ''
-  settingsDirty = false
-  hasLoadedRemoteSettings = false
+  resetSyncStateOnLogout()
   try {
     localStorage.removeItem(LEGACY_SNAPSHOT)
     localStorage.setItem(LEGACY_DONE, '1')

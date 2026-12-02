@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { SlidingTabs } from '../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../data/kana'
 import { fetchUserDetail } from '../lib/admin'
+import {
+  ALL_LEARNING_MODULES,
+  formatLearningLevel,
+  getDefaultKanjiLevel,
+  getDefaultVocabLevel,
+  isModuleEnabled,
+} from '../lib/learningPreferences'
 import { TOTAL_CARDS, masteryLevel, percent, type Level, type ProgressRow } from '../lib/mastery'
 import { getMasteryLabel } from '../lib/srs'
 import { syncNow } from '../lib/sync'
@@ -43,16 +50,59 @@ const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: 
 }
 
 export default function UserDashboard() {
-  const { user, profile, loading: authLoading } = useAuth()
+  const { user, role, profile, loading: authLoading } = useAuth()
   const localStats = useSelection((s) => s.stats)
+
+  const enabledModules =
+    user && role !== 'admin' && profile ? profile.enabledModules : ALL_LEARNING_MODULES
+  const showHiragana = isModuleEnabled(enabledModules, 'hiragana')
+  const showKatakana = isModuleEnabled(enabledModules, 'katakana')
+  const showKanaTab = showHiragana || showKatakana
+  const showVocabTab = isModuleEnabled(enabledModules, 'vocab')
+  const showKanjiTab = isModuleEnabled(enabledModules, 'kanji')
 
   const [progress, setProgress] = useState<Map<string, ProgressRow>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [mainTab, setMainTab] = useState<'kana' | 'vocab' | 'kanji'>('kana')
-  const [activeTab, setActiveTab] = useState<Script>('hiragana')
-  const [vocabLevel, setVocabLevel] = useState<'n5' | 'n4'>('n5')
-  const [kanjiLevel, setKanjiLevel] = useState<KanjiLevel>('n5')
+  const [mainTab, setMainTab] = useState<'kana' | 'vocab' | 'kanji'>(() =>
+    showKanaTab ? 'kana' : showVocabTab ? 'vocab' : 'kanji',
+  )
+  const [activeTab, setActiveTab] = useState<Script>(() =>
+    showHiragana || !showKatakana ? 'hiragana' : 'katakana',
+  )
+  const [vocabLevel, setVocabLevel] = useState<'n5' | 'n4'>(() =>
+    getDefaultVocabLevel(profile?.learningLevel ?? 'beginner'),
+  )
+  const [kanjiLevel, setKanjiLevel] = useState<KanjiLevel>(() =>
+    getDefaultKanjiLevel(profile?.learningLevel ?? 'beginner'),
+  )
+  const appliedProfileLevelRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (mainTab === 'kana' && !showKanaTab) {
+      setMainTab(showVocabTab ? 'vocab' : 'kanji')
+    } else if (mainTab === 'vocab' && !showVocabTab) {
+      setMainTab(showKanaTab ? 'kana' : 'kanji')
+    } else if (mainTab === 'kanji' && !showKanjiTab) {
+      setMainTab(showKanaTab ? 'kana' : 'vocab')
+    }
+  }, [mainTab, showKanaTab, showVocabTab, showKanjiTab])
+
+  useEffect(() => {
+    if (!showHiragana && showKatakana && activeTab === 'hiragana') {
+      setActiveTab('katakana')
+    } else if (showHiragana && !showKatakana && activeTab === 'katakana') {
+      setActiveTab('hiragana')
+    }
+  }, [showHiragana, showKatakana, activeTab])
+
+  useEffect(() => {
+    if (profile?.learningLevel && appliedProfileLevelRef.current !== profile.learningLevel) {
+      appliedProfileLevelRef.current = profile.learningLevel
+      setVocabLevel(getDefaultVocabLevel(profile.learningLevel))
+      setKanjiLevel(getDefaultKanjiLevel(profile.learningLevel))
+    }
+  }, [profile?.learningLevel])
   const weakScrollRef = useRef<HTMLDivElement>(null)
   const weakKanjiScrollRef = useRef<HTMLDivElement>(null)
 
@@ -102,7 +152,7 @@ export default function UserDashboard() {
   }
 
   if (!user) {
-    return <Navigate to="/hiragana/flashcard" replace />
+    return <Navigate to="/" replace />
   }
 
   let hiraMastered = 0
@@ -213,6 +263,72 @@ export default function UserDashboard() {
 
   const activeKanjiChapters = kanjiChapters.filter((c) => c.level === kanjiLevel)
 
+  const masteryBarCount =
+    (showHiragana ? 1 : 0) +
+    (showKatakana ? 1 : 0) +
+    (showVocabTab ? 1 : 0) +
+    (showKanjiTab ? 1 : 0)
+  const masteryGridClass =
+    masteryBarCount <= 1
+      ? 'grid-cols-1'
+      : masteryBarCount === 2
+        ? 'grid-cols-2'
+        : masteryBarCount === 3
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : 'grid-cols-2 lg:grid-cols-4'
+
+  const mainTabOptions: Array<{ value: 'kana' | 'vocab' | 'kanji'; label: ReactNode }> = []
+  if (showKanaTab) {
+    mainTabOptions.push({
+      value: 'kana',
+      label: (
+        <>
+          <span className="sm:hidden">Kana</span>
+          <span className="hidden sm:inline">
+            {showHiragana && showKatakana
+              ? 'Hiragana & Katakana'
+              : showHiragana
+                ? 'Hiragana'
+                : 'Katakana'}
+          </span>
+        </>
+      ),
+    })
+  }
+  if (showVocabTab) {
+    mainTabOptions.push({
+      value: 'vocab',
+      label: (
+        <>
+          <span className="sm:hidden">Kosakata</span>
+          <span className="hidden sm:inline">Kosakata (N5 & N4)</span>
+        </>
+      ),
+    })
+  }
+  if (showKanjiTab) {
+    mainTabOptions.push({
+      value: 'kanji',
+      label: (
+        <>
+          <span className="sm:hidden">Kanji</span>
+          <span className="hidden sm:inline">Kanji (N5, N4 & JFT)</span>
+        </>
+      ),
+    })
+  }
+
+  const mainTabGridClass =
+    mainTabOptions.length <= 1
+      ? 'grid-cols-1'
+      : mainTabOptions.length === 2
+        ? 'grid-cols-2'
+        : 'grid-cols-3'
+
+  const kanaScriptOptions: Array<{ value: Script; label: string }> = []
+  if (showHiragana) kanaScriptOptions.push({ value: 'hiragana', label: 'Hiragana' })
+  if (showKatakana) kanaScriptOptions.push({ value: 'katakana', label: 'Katakana' })
+
   return (
     <div>
       {error && (
@@ -243,11 +359,25 @@ export default function UserDashboard() {
               )}
             </div>
           </div>
+
+          {role !== 'admin' && profile && (
+            <div className="flex items-center flex-wrap gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent/10 border border-accent/25 text-[11px] font-semibold text-accent">
+                Level {formatLearningLevel(profile.learningLevel)}
+              </span>
+              {profile.teacherName && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pill border border-line text-[11px] font-medium text-muted">
+                  Sensei: <strong className="text-ink ml-1">{profile.teacherName}</strong>
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 4 Mastery Progress Bars */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2.5 mt-2.5 sm:mt-3.5 pt-2.5 sm:pt-3.5 border-t border-line">
+        {/* Mastery Progress Bars */}
+        <div className={`grid ${masteryGridClass} gap-1.5 sm:gap-2.5 mt-2.5 sm:mt-3.5 pt-2.5 sm:pt-3.5 border-t border-line`}>
           {/* Hiragana */}
+          {showHiragana && (
           <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
             <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
               <span className="truncate">Hiragana ({hiraMastered}/{TOTAL_CARDS})</span>
@@ -257,8 +387,10 @@ export default function UserDashboard() {
               <div className="h-full bg-ok transition-all" style={{ width: `${hiraPct}%` }} />
             </div>
           </div>
+          )}
 
           {/* Katakana */}
+          {showKatakana && (
           <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
             <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
               <span className="truncate">Katakana ({kataMastered}/{TOTAL_CARDS})</span>
@@ -268,8 +400,10 @@ export default function UserDashboard() {
               <div className="h-full bg-accent transition-all" style={{ width: `${kataPct}%` }} />
             </div>
           </div>
+          )}
 
           {/* Kosakata */}
+          {showVocabTab && (
           <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
             <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
               <span className="truncate">Kosakata ({vocabMastered}/{totalVocabWords})</span>
@@ -279,8 +413,10 @@ export default function UserDashboard() {
               <div className="h-full bg-[#e6a23c] transition-all" style={{ width: `${vocabPct}%` }} />
             </div>
           </div>
+          )}
 
           {/* Kanji */}
+          {showKanjiTab && (
           <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
             <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
               <span className="truncate">Kanji ({kanjiMastered}/{totalKanjiItems})</span>
@@ -290,6 +426,7 @@ export default function UserDashboard() {
               <div className="h-full bg-secondary transition-all" style={{ width: `${kanjiPct}%` }} />
             </div>
           </div>
+          )}
         </div>
       </div>
 
@@ -305,40 +442,12 @@ export default function UserDashboard() {
             ariaLabel="Kategori Analitik"
             value={mainTab}
             onChange={setMainTab}
-            className="grid grid-cols-3 gap-1 bg-pill border border-line rounded-xl p-1 mb-4"
+            className={`grid ${mainTabGridClass} gap-1 bg-pill border border-line rounded-xl p-1 mb-4`}
             indicatorClassName="bg-panel rounded-lg shadow-sm"
             buttonClassName="py-2 px-2 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-center"
             activeButtonClassName="text-accent"
             inactiveButtonClassName="text-muted hover:text-ink"
-            options={[
-              {
-                value: 'kana',
-                label: (
-                  <>
-                    <span className="sm:hidden">Kana</span>
-                    <span className="hidden sm:inline">Hiragana & Katakana</span>
-                  </>
-                ),
-              },
-              {
-                value: 'vocab',
-                label: (
-                  <>
-                    <span className="sm:hidden">Kosakata</span>
-                    <span className="hidden sm:inline">Kosakata (N5 & N4)</span>
-                  </>
-                ),
-              },
-              {
-                value: 'kanji',
-                label: (
-                  <>
-                    <span className="sm:hidden">Kanji</span>
-                    <span className="hidden sm:inline">Kanji (N5, N4 & JFT)</span>
-                  </>
-                ),
-              },
-            ]}
+            options={mainTabOptions}
           />
 
           <AnimatePresence mode="wait">
@@ -369,10 +478,7 @@ export default function UserDashboard() {
                 buttonClassName="rounded-full text-xs font-medium px-3 py-1"
                 activeButtonClassName="text-white"
                 inactiveButtonClassName="text-muted hover:text-ink"
-                options={[
-                  { value: 'hiragana', label: 'Hiragana' },
-                  { value: 'katakana', label: 'Katakana' },
-                ]}
+                options={kanaScriptOptions}
               />
             </div>
 

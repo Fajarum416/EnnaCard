@@ -110,7 +110,7 @@ export function FlashcardSessionComplete({
           onClick={onStartQuiz}
           className="px-4 py-2.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold text-xs sm:text-sm cursor-pointer transition-colors"
         >
-          Kerjakan Kuis
+          Kerjakan Quiz
         </button>
 
         <Link

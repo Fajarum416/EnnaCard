@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, Navigate, useLocation } from 'react-router-dom'
 import { Logo } from '../../components/Logo'
 import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../../store/useAuth'
@@ -105,6 +105,17 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
   const { theme, toggleTheme } = useTheme()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [drawerOpen])
   const [collapsed, setCollapsed] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1'
@@ -235,7 +246,7 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
       {/* Footer: Back to Student App */}
       <div className="p-3 border-t border-line shrink-0">
         <NavLink
-          to="/hiragana/flashcard"
+          to="/"
           onClick={onNavigate}
           title={isCollapsed ? 'Kembali ke Aplikasi' : undefined}
           className={`w-full flex items-center rounded-xl bg-pill/80 hover:bg-pill border border-line text-ink text-xs md:text-sm font-semibold no-underline transition-colors ${
@@ -270,6 +281,7 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
         }`}
       >
         <div
+          data-back-dismiss={drawerOpen ? 'true' : undefined}
           className={`fixed inset-0 bg-black/50 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
             drawerOpen ? 'opacity-100' : 'opacity-0'
           }`}
@@ -380,7 +392,7 @@ export default function AdminLayout({ onLogout }: AdminLayoutProps) {
                   </NavLink>
                 </li>
                 <li>
-                  <NavLink to="/hiragana/flashcard" onClick={closeDropdowns} className="py-2 rounded-xl font-medium">
+                  <NavLink to="/" onClick={closeDropdowns} className="py-2 rounded-xl font-medium">
                     Kembali ke Aplikasi
                   </NavLink>
                 </li>

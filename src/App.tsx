@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { motion } from 'motion/react'
 import { supabaseEnabled } from './lib/supabase'
 import { initCapacitorListeners, isNativeApp, syncNativeStatusBar } from './lib/capacitor'
 import { startSync, syncNow } from './lib/sync'
@@ -12,9 +13,12 @@ import { useTheme } from './store/useTheme'
 import { Logo } from './components/Logo'
 import { BackgroundPattern } from './components/BackgroundPattern'
 import Home from './pages/Home'
+import OnboardingPage from './pages/OnboardingPage'
+import Portal from './pages/Portal'
 import Practice from './pages/Practice'
 import Profile from './pages/Profile'
 import UserDashboard from './pages/UserDashboard'
+import WelcomeGate from './pages/WelcomeGate'
 import AdminLayout from './pages/admin/AdminLayout'
 import AdminOverview from './pages/admin/Overview'
 import AdminUsers from './pages/admin/Users'
@@ -29,6 +33,12 @@ import { InstallPrompt } from './components/InstallPrompt'
 import { GoogleSignInModal, googleClientId } from './components/GoogleSignInModal'
 import { ToastContainer } from './components/ToastContainer'
 import { showToast, useToast } from './store/useToast'
+import {
+  ALL_LEARNING_MODULES,
+  isGuestModeActive,
+  isModuleEnabled,
+  setGuestModeActive,
+} from './lib/learningPreferences'
 import { computeDueSummary } from './lib/fsrsReminder'
 import { initNotificationListeners, scheduleFsrsReminderNotification } from './lib/notifications'
 import { isQuizSfxEnabled, setQuizSfxEnabled, stopJapaneseSpeech } from './lib/quizFeedback'
@@ -57,6 +67,10 @@ function AppContent() {
   const navigate = useNavigate()
 
   useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
+
+  useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -67,7 +81,20 @@ function AppContent() {
     showToast(m, 'info')
   }
 
-  const { user, role, profile, loading, init, signIn, signOut, deleteAccount } = useAuth()
+  const { user, role, profile, profileLoaded, loading, init, signIn, signOut, deleteAccount } = useAuth()
+  const [guestMode, setGuestMode] = useState<boolean>(() => isGuestModeActive())
+  const [loginTooltipDismissed, setLoginTooltipDismissed] = useState(false)
+  const enterGuestMode = () => {
+    setGuestModeActive(true)
+    setGuestMode(true)
+    resetOnLogout()
+    useVocabStore.getState().resetOnLogout()
+    useKanjiStore.getState().resetOnLogout()
+    useToast.getState().dismissByTag('fsrs-reminder')
+    void scheduleFsrsReminderNotification(false)
+  }
+  const enabledModules =
+    user && role !== 'admin' && profile ? profile.enabledModules : ALL_LEARNING_MODULES
   const userDisplayName = resolveDisplayName(user, profile, 'Pelajar')
   const userAvatarUrl = resolveAvatarUrl(user, profile, 'User')
   const { resetOnLogout } = useSelection()
@@ -110,8 +137,9 @@ function AppContent() {
   useEffect(() => {
     if (loading || !syncReady) return
     void scheduleFsrsReminderNotification(false)
-    if (location.pathname.startsWith('/admin')) {
+    if (!user || location.pathname === '/' || location.pathname.startsWith('/admin')) {
       useToast.getState().dismissByTag('fsrs-reminder')
+      if (!user) lastNotifiedKeyRef.current = ''
       return
     }
 
@@ -127,6 +155,7 @@ function AppContent() {
         kanjiStats,
         vocabChapters,
         kanjiChapters,
+        enabledModules,
       })
 
       if (summary.totalDue > 0 && summary.primaryTarget) {
@@ -149,7 +178,7 @@ function AppContent() {
             ? kind === 'vocab'
               ? 'Waktunya Ulang Flashcard'
               : kind === 'kanji'
-                ? 'Waktunya Ulang Kuis'
+                ? 'Waktunya Ulang Quiz'
                 : 'Waktunya Ulang Latihan'
             : 'Waktunya Ulang FSRS',
           message: isSingle
@@ -161,7 +190,7 @@ function AppContent() {
               ? t.kind === 'vocab'
                 ? 'Buka Flashcard'
                 : t.kind === 'kanji'
-                  ? 'Mulai Kuis'
+                  ? 'Mulai Quiz'
                   : 'Mulai Latihan'
               : t.label,
             to: t.to,
@@ -183,6 +212,7 @@ function AppContent() {
       kanjiStats,
       vocabChapters,
       kanjiChapters,
+      enabledModules,
     })
 
     if (summary.totalDue > 0 && summary.primaryTarget) {
@@ -206,22 +236,44 @@ function AppContent() {
     }
 
     lastNotifiedKeyRef.current = ''
-  }, [loading, syncReady, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, location.pathname, location.search])
+  }, [loading, syncReady, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, enabledModules, location.pathname, location.search])
+  useEffect(() => {
+    if (!loginModalOpen && !mobileOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (loginModalOpen) {
+        setLoginModalOpen(false)
+      } else if (mobileOpen) {
+        setMobileOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [loginModalOpen, mobileOpen])
+
   useEffect(() => {
     return initCapacitorListeners({
       onBeforeBack: () => {
-        const openDialog = document.querySelector('dialog[open]') as HTMLDialogElement | null
-        if (openDialog) {
-          openDialog.close()
+        const openDialogs = document.querySelectorAll('dialog[open]')
+        const topOpenDialog = openDialogs[openDialogs.length - 1] as HTMLDialogElement | undefined
+        if (topOpenDialog) {
+          topOpenDialog.close()
           return true
         }
-        const daisyOpenModal = document.querySelector('dialog.modal-open') as HTMLDialogElement | null
-        if (daisyOpenModal) {
-          const backdrop = daisyOpenModal.querySelector('.modal-backdrop') as HTMLElement | null
+        const daisyModals = document.querySelectorAll('dialog.modal-open')
+        const topDaisyModal = daisyModals[daisyModals.length - 1] as HTMLDialogElement | undefined
+        if (topDaisyModal) {
+          const backdrop = topDaisyModal.querySelector('.modal-backdrop') as HTMLElement | null
           if (backdrop) {
             backdrop.click()
             return true
           }
+        }
+        const dismissTargets = document.querySelectorAll('[data-back-dismiss="true"]')
+        const topDismissTarget = dismissTargets[dismissTargets.length - 1] as HTMLElement | undefined
+        if (topDismissTarget) {
+          topDismissTarget.click()
+          return true
         }
         if (loginModalOpen) {
           setLoginModalOpen(false)
@@ -235,6 +287,14 @@ function AppContent() {
       },
     })
   }, [loginModalOpen, mobileOpen])
+
+  const onDirectGoogleLogin = async () => {
+    if (!supabaseEnabled) {
+      toast('Supabase belum dikonfigurasi (isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di .env)')
+      return
+    }
+    await signIn()
+  }
 
   const onLogin = () => {
     if (!supabaseEnabled) return toast('Supabase belum dikonfigurasi (isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di .env)')
@@ -263,7 +323,7 @@ function AppContent() {
     useKanjiStore.getState().resetOnLogout()
     useToast.getState().dismissByTag('fsrs-reminder')
     void scheduleFsrsReminderNotification(false)
-    navigate('/hiragana/flashcard', { replace: true })
+    navigate('/', { replace: true })
   }
 
   const onDelete = () => {
@@ -281,7 +341,7 @@ function AppContent() {
       useKanjiStore.getState().resetOnLogout()
       useToast.getState().dismissByTag('fsrs-reminder')
       void scheduleFsrsReminderNotification(false)
-      navigate('/hiragana/flashcard', { replace: true })
+      navigate('/', { replace: true })
     }
     toast(err ? `Gagal menghapus akun: ${err}` : 'Akun berhasil dihapus')
   }
@@ -321,6 +381,66 @@ function AppContent() {
       active ? 'bg-accent/15 text-accent font-bold' : 'font-medium text-ink hover:bg-pill'
     }`
 
+  const showHiraganaMenu = isModuleEnabled(enabledModules, 'hiragana')
+  const showKatakanaMenu = isModuleEnabled(enabledModules, 'katakana')
+  const showVocabMenu = isModuleEnabled(enabledModules, 'vocab')
+  const showKanjiMenu = isModuleEnabled(enabledModules, 'kanji')
+  const showGuestLoginTooltip = !user && guestMode && supabaseEnabled && !loginTooltipDismissed && !isAdmin
+
+  if (supabaseEnabled && (loading || (user && !profileLoaded))) {
+    return (
+      <>
+        <BackgroundPattern />
+        <div className="relative z-10 min-h-screen flex items-center justify-center">
+          <span className="loading loading-spinner loading-md text-accent" aria-label="Memuat profil" />
+        </div>
+        <ToastContainer />
+      </>
+    )
+  }
+
+  if (!loading && !user && !guestMode && supabaseEnabled) {
+    return (
+      <>
+        <BackgroundPattern />
+        <WelcomeGate onLogin={onDirectGoogleLogin} onContinueGuest={enterGuestMode} />
+        <ToastContainer />
+      </>
+    )
+  }
+
+  if (!loading && user && !profileLoaded) {
+    return (
+      <>
+        <BackgroundPattern />
+        <div className="relative z-10 min-h-screen flex items-center justify-center">
+          <span className="loading loading-spinner loading-lg text-accent" />
+        </div>
+      </>
+    )
+  }
+
+  if (!loading && user && !profileLoaded) {
+    return (
+      <>
+        <BackgroundPattern />
+        <div className="relative z-10 min-h-screen flex items-center justify-center">
+          <span className="loading loading-spinner loading-lg text-accent" />
+        </div>
+      </>
+    )
+  }
+
+  if (!loading && user && profileLoaded && role !== 'admin' && profile && !profile.onboardingCompleted) {
+    return (
+      <>
+        <BackgroundPattern />
+        <OnboardingPage />
+        <ToastContainer />
+      </>
+    )
+  }
+
   return (
     <>
       <BackgroundPattern />
@@ -334,7 +454,7 @@ function AppContent() {
         <div className="navbar bg-transparent w-full px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px] py-3 sm:py-3.5 md:py-4 justify-between">
           {/* Navbar Start: Brand Logo */}
           <div className="navbar-start w-auto">
-            <NavLink to="/hiragana/flashcard" className="flex items-center hover:opacity-90 px-1 no-underline">
+            <NavLink to="/" className="flex items-center hover:opacity-90 px-1 no-underline">
               <Logo className="h-7 sm:h-11 w-auto block" />
             </NavLink>
           </div>
@@ -386,7 +506,35 @@ function AppContent() {
               </NavLink>
             )}
 
-            {/* Mobile Profile Dropdown / Masuk Button on Navbar */}
+            {/* Mobile Hamburger Button on Right using swap swap-rotate */}
+            <label
+              className="sm:hidden swap swap-rotate cursor-pointer p-1.5 text-ink hover:text-accent transition-colors"
+              aria-label="Toggle Menu"
+            >
+              <input
+                type="checkbox"
+                checked={mobileOpen}
+                onChange={() => setMobileOpen(!mobileOpen)}
+              />
+              {/* hamburger icon */}
+              <svg
+                className="swap-off fill-current w-6 h-6"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 512 512"
+              >
+                <path d="M64,384H448V341.33H64Zm0-106.67H448V234.67H64ZM64,128v42.67H448V128Z" />
+              </svg>
+              {/* close icon */}
+              <svg
+                className="swap-on fill-current w-6 h-6"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 512 512"
+              >
+                <polygon points="400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49" />
+              </svg>
+            </label>
+
+            {/* Mobile Profile Dropdown / Masuk Button (Paling Kanan) */}
             {user ? (
               <div className="dropdown dropdown-end sm:hidden">
                 <div
@@ -446,47 +594,43 @@ function AppContent() {
                 </ul>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={onLogin}
-                title="Masuk"
-                aria-label="Masuk"
-                className="sm:hidden inline-flex items-center justify-center p-1.5 text-ink hover:text-accent transition-colors bg-transparent border-0 cursor-pointer"
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-              </button>
+              <div className="relative sm:hidden">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={onLogin}
+                  title="Masuk"
+                  aria-label="Masuk"
+                  className="inline-flex items-center justify-center p-1.5 text-ink hover:text-accent transition-colors bg-transparent border-0 cursor-pointer"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                </button>
+                {showGuestLoginTooltip && (
+                  <div className="absolute right-0 top-full mt-2 w-56 bg-panel border border-accent/40 rounded-xl shadow-lg p-2.5 z-50 text-[11px] leading-snug text-ink">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={onLogin}
+                        className="text-left bg-transparent border-0 p-0 cursor-pointer text-ink"
+                      >
+                        <strong className="text-accent block mb-0.5">Mode Tamu Aktif</strong>
+                        <span>Masuk dengan Google untuk membuka semua bab &amp; simpan progres.</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLoginTooltipDismissed(true)}
+                        aria-label="Tutup pengingat login"
+                        className="text-muted hover:text-ink bg-transparent border-0 p-0 text-xs cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
-
-            {/* Mobile Hamburger Button on Right using swap swap-rotate */}
-            <label
-              className="sm:hidden swap swap-rotate cursor-pointer p-1.5 text-ink hover:text-accent transition-colors"
-              aria-label="Toggle Menu"
-            >
-              <input
-                type="checkbox"
-                checked={mobileOpen}
-                onChange={() => setMobileOpen(!mobileOpen)}
-              />
-              {/* hamburger icon */}
-              <svg
-                className="swap-off fill-current w-6 h-6"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 512 512"
-              >
-                <path d="M64,384H448V341.33H64Zm0-106.67H448V234.67H64ZM64,128v42.67H448V128Z" />
-              </svg>
-              {/* close icon */}
-              <svg
-                className="swap-on fill-current w-6 h-6"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 512 512"
-              >
-                <polygon points="400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49" />
-              </svg>
-            </label>
 
             <div
               className="hidden sm:flex megamenu megamenu-lg p-1.5 bg-transparent border border-line rounded-box text-base font-medium"
@@ -494,6 +638,19 @@ function AppContent() {
             >
               <span className="megamenu-active"></span>
 
+              <NavLink
+                to="/"
+                end
+                onClick={closeDropdowns}
+                className={({ isActive }) =>
+                  `text-base font-semibold no-underline ${isActive ? 'text-accent font-bold' : ''}`
+                }
+              >
+                Beranda
+              </NavLink>
+
+              {showHiraganaMenu && (
+              <>
               <button
                 type="button"
                 popoverTarget="k1"
@@ -523,7 +680,11 @@ function AppContent() {
                   </li>
                 </ul>
               </div>
+              </>
+              )}
 
+              {showKatakanaMenu && (
+              <>
               <button
                 type="button"
                 popoverTarget="k2"
@@ -553,7 +714,11 @@ function AppContent() {
                   </li>
                 </ul>
               </div>
+              </>
+              )}
 
+              {showVocabMenu && (
+              <>
               <button
                 type="button"
                 popoverTarget="k3"
@@ -583,8 +748,12 @@ function AppContent() {
                   </li>
                 </ul>
               </div>
+              </>
+              )}
 
               {/* Kanji Megamenu */}
+              {showKanjiMenu && (
+              <>
               <button
                 type="button"
                 popoverTarget="k4"
@@ -623,6 +792,8 @@ function AppContent() {
                   </li>
                 </ul>
               </div>
+              </>
+              )}
             </div>
 
             {/* Standalone Admin / Progress Button beside profile */}
@@ -804,40 +975,64 @@ function AppContent() {
                 </ul>
               </div>
             ) : (
-              <div className="dropdown dropdown-end">
-                <div
-                  tabIndex={0}
-                  role="button"
-                  className="btn btn-ghost rounded-full normal-case gap-3 px-5 text-base font-semibold border border-base-300 hover:border-base-content/60 bg-base-200/50 h-12 min-h-12"
-                >
-                  <svg className="w-5 h-5 opacity-75" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                  </svg>
-                  <span>Masuk</span>
+              <div className="relative">
+                <div className="dropdown dropdown-end">
+                  <div
+                    tabIndex={0}
+                    role="button"
+                    className="btn btn-ghost rounded-full normal-case gap-3 px-5 text-base font-semibold border border-base-300 hover:border-base-content/60 bg-base-200/50 h-12 min-h-12"
+                  >
+                    <svg className="w-5 h-5 opacity-75" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                    </svg>
+                    <span>Masuk</span>
+                  </div>
+                  <ul tabIndex={-1} className="menu menu-md dropdown-content bg-base-100 rounded-box z-50 mt-2 w-72 p-3 shadow-xl border border-base-200 text-base">
+                    <li className="menu-title px-4 py-2 border-b border-base-200 mb-1">
+                      <span className="font-semibold text-base-content text-base block">
+                        Tamu
+                      </span>
+                      <span className="text-xs text-base-content/60 font-normal block">
+                        Masuk untuk sinkronisasi cloud
+                      </span>
+                    </li>
+                    <li className="pt-2 mt-1">
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => {
+                          closeDropdowns()
+                          onLogin()
+                        }}
+                        className="btn btn-md w-full rounded-full bg-pill hover:bg-pill-on border border-white/15 hover:border-white/30 text-ink text-base font-semibold normal-case mt-1 shadow-none"
+                      >
+                        Masuk
+                      </button>
+                    </li>
+                  </ul>
                 </div>
-                <ul tabIndex={-1} className="menu menu-md dropdown-content bg-base-100 rounded-box z-50 mt-2 w-72 p-3 shadow-xl border border-base-200 text-base">
-                  <li className="menu-title px-4 py-2 border-b border-base-200 mb-1">
-                    <span className="font-semibold text-base-content text-base block">
-                      Tamu
-                    </span>
-                    <span className="text-xs text-base-content/60 font-normal block">
-                      Masuk untuk sinkronisasi cloud
-                    </span>
-                  </li>
-                  <li className="pt-2 mt-1">
-                    <button
-                      type="button"
-                      disabled={loading}
-                      onClick={() => {
-                        closeDropdowns()
-                        onLogin()
-                      }}
-                      className="btn btn-md w-full rounded-full bg-pill hover:bg-pill-on border border-white/15 hover:border-white/30 text-ink text-base font-semibold normal-case mt-1 shadow-none"
-                    >
-                      Masuk
-                    </button>
-                  </li>
-                </ul>
+                {showGuestLoginTooltip && (
+                  <div className="absolute right-0 top-full mt-2 w-64 bg-panel border border-accent/40 rounded-xl shadow-lg p-3 z-40 text-xs leading-snug text-ink">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={onLogin}
+                        className="text-left bg-transparent border-0 p-0 cursor-pointer text-ink"
+                      >
+                        <strong className="text-accent block mb-0.5">Mode Tamu Aktif</strong>
+                        <span>Masuk dengan Google untuk membuka semua bab &amp; simpan progres.</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setLoginTooltipDismissed(true)}
+                        aria-label="Tutup pengingat login"
+                        className="text-muted hover:text-ink bg-transparent border-0 p-0 text-xs cursor-pointer shrink-0"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
             </div>
@@ -874,7 +1069,7 @@ function AppContent() {
               {/* Drawer Header */}
               <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
                 <NavLink
-                  to="/hiragana/flashcard"
+                  to="/"
                   onClick={() => setMobileOpen(false)}
                   className="flex items-center no-underline"
                 >
@@ -952,7 +1147,24 @@ function AppContent() {
 
               {/* Drawer Accordion Links */}
               <div className="px-5">
+                {/* Beranda Section */}
+                <div className="border-b border-line py-2.5">
+                  <NavLink
+                    to="/"
+                    end
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                      `block py-1.5 text-[15px] font-semibold no-underline ${
+                        isActive ? 'text-accent' : 'text-ink hover:text-accent'
+                      }`
+                    }
+                  >
+                    Beranda
+                  </NavLink>
+                </div>
+
                 {/* Hiragana Section */}
+                {showHiraganaMenu && (
                 <div className="border-b border-line py-2.5">
                   <button
                     type="button"
@@ -1002,8 +1214,10 @@ function AppContent() {
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Katakana Section */}
+                {showKatakanaMenu && (
                 <div className="border-b border-line py-2.5">
                   <button
                     type="button"
@@ -1053,8 +1267,10 @@ function AppContent() {
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Kosakata Section */}
+                {showVocabMenu && (
                 <div className="border-b border-line py-2.5">
                   <button
                     type="button"
@@ -1100,8 +1316,10 @@ function AppContent() {
                     </div>
                   </div>
                 </div>
+                )}
 
                 {/* Kanji Section */}
+                {showKanjiMenu && (
                 <div className="border-b border-line py-2.5">
                   <button
                     type="button"
@@ -1156,6 +1374,27 @@ function AppContent() {
                     </div>
                   </div>
                 </div>
+                )}
+
+                {/* Info & Panduan Section */}
+                <div className="py-2.5">
+                  <Link
+                    to="/?guide=1"
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center justify-between py-1.5 text-[15px] font-semibold no-underline ${
+                      location.pathname === '/' && location.search.includes('guide=1')
+                        ? 'text-accent'
+                        : 'text-ink hover:text-accent'
+                    }`}
+                  >
+                    <span>Info &amp; Panduan</span>
+                    <svg className="w-4 h-4 text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <circle cx="12" cy="12" r="10" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+                      <line x1="12" y1="17" x2="12.01" y2="17" />
+                    </svg>
+                  </Link>
+                </div>
               </div>
             </div>
           </aside>
@@ -1175,8 +1414,15 @@ function AppContent() {
         }
       >
         <InstallPrompt />
+        <motion.div
+          key={location.pathname.split('/')[1] ?? ''}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: 'easeOut' }}
+          className="w-full flex-1 flex flex-col"
+        >
         <Routes>
-          <Route path="/" element={<Navigate to="/hiragana/flashcard" replace />} />
+          <Route path="/" element={<Portal onLogin={onLogin} />} />
           <Route path="/hiragana" element={<Navigate to="/hiragana/flashcard" replace />} />
           <Route path="/hiragana/flashcard" element={<Home script="hiragana" mode="char" onHint={toast} />} />
           <Route path="/hiragana/word" element={<Home script="hiragana" mode="word" onHint={toast} />} />
@@ -1184,10 +1430,10 @@ function AppContent() {
           <Route path="/katakana/flashcard" element={<Home script="katakana" mode="char" onHint={toast} />} />
           <Route path="/katakana/word" element={<Home script="katakana" mode="word" onHint={toast} />} />
           <Route path="/practice/:script" element={<Practice />} />
-          <Route path="/vocab" element={<VocabHome />} />
-          <Route path="/vocab/:level/:chapter" element={<VocabPractice />} />
-          <Route path="/kanji" element={<KanjiHome />} />
-          <Route path="/kanji/:level/:chapter" element={<KanjiPractice />} />
+          <Route path="/vocab" element={<VocabHome onLogin={onLogin} />} />
+          <Route path="/vocab/:level/:chapter" element={<VocabPractice onLogin={onLogin} />} />
+          <Route path="/kanji" element={<KanjiHome onLogin={onLogin} />} />
+          <Route path="/kanji/:level/:chapter" element={<KanjiPractice onLogin={onLogin} />} />
           <Route path="/dashboard" element={<UserDashboard />} />
           <Route path="/profile" element={<Profile onDeleteAccount={onDelete} onLogout={onLogout} />} />
           <Route path="/admin" element={<AdminLayout onLogout={onLogout} />}>
@@ -1197,8 +1443,9 @@ function AppContent() {
             <Route path="vocab" element={<AdminVocab />} />
             <Route path="kanji" element={<AdminKanji />} />
           </Route>
-          <Route path="*" element={<Navigate to="/hiragana/flashcard" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </motion.div>
       </main>
 
       <ToastContainer />

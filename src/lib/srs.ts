@@ -16,7 +16,7 @@ export interface CardStat {
 }
 
 /** Interval peninjauan fallback (Leitner Box 1-5) untuk data lama tanpa state FSRS. */
-export const LEITNER_INTERVALS_MS: Record<number, number> = {
+const LEITNER_INTERVALS_MS: Record<number, number> = {
   1: 0, // Segera / hari yang sama
   2: 24 * 60 * 60 * 1000, // 1 hari
   3: 3 * 24 * 60 * 60 * 1000, // 3 hari
@@ -25,7 +25,7 @@ export const LEITNER_INTERVALS_MS: Record<number, number> = {
 }
 
 /** Bobot dasar kemunculan berdasarkan Box (Box rendah = bobot tinggi). */
-export const BOX_WEIGHTS: Record<number, number> = {
+const BOX_WEIGHTS: Record<number, number> = {
   1: 6,
   2: 4,
   3: 3,
@@ -33,7 +33,7 @@ export const BOX_WEIGHTS: Record<number, number> = {
   5: 1,
 }
 
-export const MASTERY_LABELS: Record<number, string> = {
+const MASTERY_LABELS: Record<number, string> = {
   1: 'Perlu Ulang',
   2: 'Masih Belajar',
   3: 'Hampir Hafal',

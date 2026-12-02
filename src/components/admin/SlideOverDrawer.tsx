@@ -62,6 +62,7 @@ export function SlideOverDrawer({
     >
       {/* Backdrop */}
       <div
+        data-back-dismiss={open && !busy ? 'true' : undefined}
         className={`fixed inset-0 bg-black/50 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
           open ? 'opacity-100' : 'opacity-0'
         }`}

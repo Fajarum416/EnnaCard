@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @plugin "daisyui" {
-  themes: light --default, dark --prefersdark;
+  themes: light --default, dark;
 }
 
 @theme {
@@ -19,22 +19,6 @@
 }
 
 :root,
-[data-theme="dark"] {
-  --bg: #090d16;
-  --panel: #131926;
-  --pill: #1f2738;
-  --pill-on: #2e3a54;
-  --ink: #f0f3f8;
-  --muted: #8896af;
-  --line: rgba(255, 255, 255, 0.12);
-  --accent: #7ca1fc;
-  --ok: #5ec49a;
-  --bad: #f0836f;
-  color-scheme: dark;
-  box-sizing: border-box;
-  padding-top: env(safe-area-inset-top, 0px);
-}
-
 [data-theme="light"] {
   --bg: #f8fafc;
   --panel: #ffffff;
@@ -47,6 +31,22 @@
   --ok: #16a34a;
   --bad: #dc2626;
   color-scheme: light;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+[data-theme="dark"] {
+  --bg: #090d16;
+  --panel: #131926;
+  --pill: #1f2738;
+  --pill-on: #2e3a54;
+  --ink: #f0f3f8;
+  --muted: #8896af;
+  --line: rgba(255, 255, 255, 0.12);
+  --accent: #7ca1fc;
+  --ok: #5ec49a;
+  --bad: #f0836f;
+  color-scheme: dark;
   box-sizing: border-box;
   padding-top: env(safe-area-inset-top, 0px);
 }

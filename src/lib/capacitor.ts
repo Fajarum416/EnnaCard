@@ -41,7 +41,7 @@ export function initCapacitorListeners(options: {
     if (options.onBeforeBack?.()) return
 
     const path = window.location.pathname
-    const isRootHome = path === '/' || path === '/hiragana/flashcard'
+    const isRootHome = path === '/'
     if (canGoBack && !isRootHome) {
       window.history.back()
     } else {

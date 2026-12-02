@@ -3,15 +3,30 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { SlidingTabs } from '../../components/Segmented'
 import { type KanjiLevel } from '../../data/kanji'
+import { getDefaultKanjiLevel, isGuestChapterUnlocked } from '../../lib/learningPreferences'
+import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
 import { useKanjiStore } from '../../store/useKanjiStore'
 import { getCachedUrlsSet, isRemoteUrl, prefetchChapterMedia } from '../../lib/mediaCache'
 import { showToast } from '../../store/useToast'
 
-export default function KanjiHome() {
+interface KanjiHomeProps {
+  onLogin?: () => void
+}
+
+export default function KanjiHome({ onLogin }: KanjiHomeProps) {
+  const user = useAuth((s) => s.user)
+  const profile = useAuth((s) => s.profile)
   const [searchParams, setSearchParams] = useSearchParams()
   const rawLevel = searchParams.get('level')?.toLowerCase()
-  const level: KanjiLevel = rawLevel === 'n4' ? 'n4' : rawLevel === 'jft' ? 'jft' : 'n5'
+  const level: KanjiLevel =
+    rawLevel === 'n4'
+      ? 'n4'
+      : rawLevel === 'jft'
+        ? 'jft'
+        : rawLevel === 'n5'
+          ? 'n5'
+          : getDefaultKanjiLevel(profile?.learningLevel)
   const setLevel = (next: KanjiLevel) => setSearchParams({ level: next })
   const navigate = useNavigate()
   const { getChapterStats } = useKanjiStore()
@@ -126,17 +141,27 @@ export default function KanjiHome() {
             const hasRemoteImages = imageUrls.length > 0
             const isAllCached = hasRemoteImages && imageUrls.every((u) => cachedUrls.has(u))
             const isDownloading = downloadingKey === chapterKey
+            const unlocked = Boolean(user) || isGuestChapterUnlocked(kanjiChapters, level, ch.chapter)
 
             return (
               <div
                 key={chapterKey}
-                className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 hover:border-accent/40 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm"
+                className={`bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm ${
+                  unlocked ? 'hover:border-accent/40' : 'opacity-85'
+                }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-1 sm:mb-2">
-                    <span className="badge badge-soft badge-accent badge-sm font-bold">
-                      Bab {ch.chapter}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="badge badge-soft badge-accent badge-sm font-bold">
+                        Bab {ch.chapter}
+                      </span>
+                      {!unlocked && (
+                        <span className="badge badge-soft badge-warning badge-xs font-bold">
+                          🔒 Terkunci
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[11px] sm:text-xs font-semibold text-muted">
                       {ch.items.length} Kanji
                     </span>
@@ -154,57 +179,73 @@ export default function KanjiHome() {
 
                 {/* Progress & Stats */}
                 <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
-                  <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
-                    <span>Dipelajari: {stats.learned}/{ch.items.length}</span>
-                    <span>Akurasi: {stats.accuracy}%</span>
-                  </div>
+                  {user && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
+                        <span>Dipelajari: {stats.learned}/{ch.items.length}</span>
+                        <span>Akurasi: {stats.accuracy}%</span>
+                      </div>
 
-                  <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
-                    <div
-                      className="bg-accent h-full transition-all duration-300"
-                      style={{ width: `${percentLearned}%` }}
-                    />
-                  </div>
+                      <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
+                        <div
+                          className="bg-accent h-full transition-all duration-300"
+                          style={{ width: `${percentLearned}%` }}
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
-                    {hasRemoteImages &&
-                      (isAllCached ? (
-                        <span
-                          title="Semua ilustrasi bab ini sudah tersimpan di perangkat"
-                          className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-success/10 border border-success/30 text-success text-[11px] sm:text-xs font-bold shrink-0"
-                        >
-                          <span>✓ Offline</span>
-                        </span>
-                      ) : (
+                    {unlocked ? (
+                      <>
+                        {hasRemoteImages &&
+                          (isAllCached ? (
+                            <span
+                              title="Semua ilustrasi bab ini sudah tersimpan di perangkat"
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-success/10 border border-success/30 text-success text-[11px] sm:text-xs font-bold shrink-0"
+                            >
+                              <span>✓ Offline</span>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={Boolean(downloadingKey)}
+                              onClick={() => void handleDownloadChapter(chapterKey, ch.chapter, imageUrls)}
+                              title="Unduh ilustrasi bab ini agar tetap tampil saat offline"
+                              className="px-3 py-2 sm:py-2.5 rounded-xl border border-line bg-pill hover:border-accent/50 text-ink font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                            >
+                              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" y1="15" x2="12" y2="3" />
+                              </svg>
+                              <span>
+                                {isDownloading && downloadProgress
+                                  ? `${downloadProgress.done}/${downloadProgress.total}`
+                                  : 'Unduh'}
+                              </span>
+                            </button>
+                          ))}
                         <button
                           type="button"
-                          disabled={Boolean(downloadingKey)}
-                          onClick={() => void handleDownloadChapter(chapterKey, ch.chapter, imageUrls)}
-                          title="Unduh ilustrasi bab ini agar tetap tampil saat offline"
-                          className="px-3 py-2 sm:py-2.5 rounded-xl border border-line bg-pill hover:border-accent/50 text-ink font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                          onClick={() => navigate(`/kanji/${level}/${ch.chapter}`)}
+                          className="flex-1 sm:flex-initial px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
                         >
-                          <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                            <polyline points="7 10 12 15 17 10" />
-                            <line x1="12" y1="15" x2="12" y2="3" />
+                          <span>Mulai Belajar</span>
+                          <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                            <polyline points="9 18 15 12 9 6" />
                           </svg>
-                          <span>
-                            {isDownloading && downloadProgress
-                              ? `${downloadProgress.done}/${downloadProgress.total}`
-                              : 'Unduh'}
-                          </span>
                         </button>
-                      ))}
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/kanji/${level}/${ch.chapter}`)}
-                      className="flex-1 sm:flex-initial px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
-                    >
-                      <span>Mulai Belajar</span>
-                      <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
-                    </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onLogin?.()}
+                        className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <span>Masuk untuk Membuka</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

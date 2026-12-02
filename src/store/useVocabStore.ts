@@ -18,10 +18,8 @@ export interface VocabProgressStore {
     noCount: number
     accuracy: number
   }
-  resetChapterStats: (words: VocabWord[]) => void
   resetOnLogout: () => void
   setStats: (stats: Record<string, CardStat>) => void
-  mergeStats: (incoming: Record<string, CardStat>) => void
 }
 
 export const useVocabStore = create<VocabProgressStore>()(
@@ -94,51 +92,12 @@ export const useVocabStore = create<VocabProgressStore>()(
         }
       },
 
-      resetChapterStats: (words: VocabWord[]) => {
-        set((state) => {
-          const newStats = { ...state.stats }
-          for (const w of words) {
-            delete newStats[w.id]
-          }
-          return { stats: newStats }
-        })
-      },
-
       resetOnLogout: () => {
         set({ stats: {} })
       },
 
       setStats: (stats: Record<string, CardStat>) => {
         set({ stats })
-      },
-
-      mergeStats: (incoming: Record<string, CardStat>) => {
-        set((state) => {
-          const updated = { ...state.stats }
-          for (const [id, stat] of Object.entries(incoming)) {
-            const existing = updated[id]
-            if (!existing) {
-              updated[id] = stat
-            } else {
-              const existingFsrs = existing.fsrs
-              const incomingFsrs = stat.fsrs
-              const chosenFsrs =
-                existingFsrs && incomingFsrs
-                  ? (incomingFsrs.lastReview ?? 0) >= (existingFsrs.lastReview ?? 0)
-                    ? incomingFsrs
-                    : existingFsrs
-                  : incomingFsrs ?? existingFsrs
-              updated[id] = {
-                ok: Math.max(existing.ok, stat.ok),
-                no: Math.max(existing.no, stat.no),
-                box: Math.max(existing.box ?? 1, stat.box ?? 1),
-                lastReviewedAt: Math.max(existing.lastReviewedAt ?? 0, stat.lastReviewedAt ?? 0) || undefined,
-                fsrs: chosenFsrs,
-              }
-            }
-          }
-          return { stats: updated }
-        })
       },
     }),
     {
