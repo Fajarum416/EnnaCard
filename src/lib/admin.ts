@@ -1,5 +1,17 @@
 import { supabase } from './supabase'
+import type { SessionDetails } from './sessionDetails'
 import { TOTAL_CARDS, percent, type ProgressRow } from './mastery'
+import type { LearningLevel, LearningModule } from './learningPreferences'
+
+function isMissingProfileColumnError(message: string): boolean {
+  const lower = message.toLowerCase()
+  return (
+    lower.includes('42703') ||
+    lower.includes('pgrst204') ||
+    (lower.includes('column') && lower.includes('does not exist')) ||
+    lower.includes('could not find the')
+  )
+}
 
 function client() {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi')
@@ -28,6 +40,9 @@ export interface AdminUser {
   disabled: boolean
   created_at: string
   last_login_at: string | null
+  teacher_name?: string | null
+  learning_level?: LearningLevel | null
+  enabled_modules?: LearningModule[] | null
   hiraganaPct: number
   katakanaPct: number
   vocabMastered: number
@@ -36,28 +51,54 @@ export interface AdminUser {
 
 export async function fetchUsers(): Promise<AdminUser[]> {
   const c = client()
-  const [profiles, mastery, vocabMastery, kanjiMastery] = await Promise.all([
-    c.from('profiles').select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at').order('created_at', { ascending: false }),
+  const [profilesInit, mastery, materialRpc] = await Promise.all([
+    c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .order('created_at', { ascending: false }),
     c.from('user_mastery').select('user_id, script, mastered'),
-    c.from('vocab_progress').select('user_id').gte('box', 4),
-    c.from('kanji_progress').select('user_id').gte('box', 4),
+    c.rpc('admin_material_mastery'),
   ])
+  let profiles = profilesInit as {
+    data: Array<Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered'>> | null
+    error: { message: string } | null
+  }
+  if (profiles.error && isMissingProfileColumnError(profiles.error.message)) {
+    const fallback = await c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at')
+      .order('created_at', { ascending: false })
+    profiles = fallback as typeof profiles
+  }
   if (profiles.error) throw new Error(profiles.error.message)
+  if (!profiles.data) return []
   if (mastery.error) throw new Error(mastery.error.message)
   const m = new Map<string, number>()
   for (const r of mastery.data) m.set(`${r.user_id}:${r.script}`, Number(r.mastered))
 
   const vocabCounts = new Map<string, number>()
-  if (!vocabMastery.error && vocabMastery.data) {
-    for (const r of vocabMastery.data) {
-      vocabCounts.set(r.user_id, (vocabCounts.get(r.user_id) ?? 0) + 1)
-    }
-  }
-
   const kanjiCounts = new Map<string, number>()
-  if (!kanjiMastery.error && kanjiMastery.data) {
-    for (const r of kanjiMastery.data) {
-      kanjiCounts.set(r.user_id, (kanjiCounts.get(r.user_id) ?? 0) + 1)
+
+  if (!materialRpc.error && Array.isArray(materialRpc.data)) {
+    for (const row of materialRpc.data as { user_id: string; vocab_mastered: number; kanji_mastered: number }[]) {
+      vocabCounts.set(row.user_id, Number(row.vocab_mastered) || 0)
+      kanjiCounts.set(row.user_id, Number(row.kanji_mastered) || 0)
+    }
+  } else {
+    // Fallback kompatibilitas bila RPC admin_material_mastery belum dimigrasikan di server
+    const [vocabMastery, kanjiMastery] = await Promise.all([
+      c.from('vocab_progress').select('user_id').gte('box', 4),
+      c.from('kanji_progress').select('user_id').gte('box', 4),
+    ])
+    if (!vocabMastery.error && vocabMastery.data) {
+      for (const r of vocabMastery.data) {
+        vocabCounts.set(r.user_id, (vocabCounts.get(r.user_id) ?? 0) + 1)
+      }
+    }
+    if (!kanjiMastery.error && kanjiMastery.data) {
+      for (const r of kanjiMastery.data) {
+        kanjiCounts.set(r.user_id, (kanjiCounts.get(r.user_id) ?? 0) + 1)
+      }
     }
   }
 
@@ -89,6 +130,7 @@ export interface MaterialSessionRow {
   correct_cards: number
   duration_sec: number | null
   started_at: string
+  details?: SessionDetails | null
 }
 
 export interface UserDetail {
@@ -103,15 +145,28 @@ export interface UserDetail {
 
 export async function fetchUserDetail(id: string): Promise<UserDetail> {
   const c = client()
-  const [p, prog, ses, vp, vs, kp, ks] = await Promise.all([
-    c.from('profiles').select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at').eq('id', id).maybeSingle(),
+  const [pInit, prog, ses, vp, vs, kp, ks] = await Promise.all([
+    c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .eq('id', id)
+      .maybeSingle(),
     c.from('card_progress').select('kana_id, ok, no, box').eq('user_id', id),
     c.from('study_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(500),
     c.from('vocab_progress').select('word_id, ok, no, box').eq('user_id', id),
-    c.from('vocab_sessions').select('id, level, chapter, total_cards, correct_cards, duration_sec, started_at').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
+    c.from('vocab_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
     c.from('kanji_progress').select('kanji_id, ok, no, box').eq('user_id', id),
-    c.from('kanji_sessions').select('id, level, chapter, total_cards, correct_cards, duration_sec, started_at').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
+    c.from('kanji_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
   ])
+  let p = pInit as { data: UserDetail['profile'] | null; error: { message: string } | null }
+  if (p.error && isMissingProfileColumnError(p.error.message)) {
+    const fallback = await c
+      .from('profiles')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at')
+      .eq('id', id)
+      .maybeSingle()
+    p = fallback as typeof p
+  }
   if (p.error) throw new Error(p.error.message)
   if (!p.data) throw new Error('Pengguna tidak ditemukan')
   if (prog.error) throw new Error(prog.error.message)

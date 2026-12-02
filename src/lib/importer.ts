@@ -255,7 +255,7 @@ function vocabKey(kana: string, kanji?: string): string {
   return `${kana.trim()}::${(kanji ?? '').trim()}`
 }
 
-export function previewVocabImportFromRecords(
+function previewVocabImportFromRecords(
   records: { rowNumber: number; record: Record<string, unknown> }[],
   existingWords: VocabWord[],
   idPrefix: string,
@@ -338,7 +338,7 @@ export function previewVocabImportFromRecords(
   return { format, rows, newCount, duplicateCount, errorCount }
 }
 
-export function previewKanjiImportFromRecords(
+function previewKanjiImportFromRecords(
   records: { rowNumber: number; record: Record<string, unknown> }[],
   existingItems: KanjiItem[],
   idPrefix: string,

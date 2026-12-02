@@ -1,10 +1,16 @@
-import { useEffect, useReducer, useRef } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { useEffect, useReducer, useRef, useState } from 'react'
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import type { Script } from '../data/kana'
-import { buildDeck, shuffle, type Card } from '../lib/deck'
+import { buildDeck, buildDueKanaDeck, shuffle, type Card } from '../lib/deck'
 import { accuracy, norm } from '../lib/romaji'
 import { queueSession, recordAnswer } from '../lib/sync'
+import { gradeObjectiveResponse } from '../lib/fsrs'
+import { createResponseTimer } from '../lib/responseTimer'
+import { scheduleFsrsReminderNotification } from '../lib/notifications'
+import { fireQuizConfetti, playCorrectSound, playQuizWinSound, playWrongSound } from '../lib/quizFeedback'
 import { TypeStyleSwitches, scriptTitle } from '../components/TypeStyleSwitches'
+import { KanjiCorrectOverlay } from '../components/kanji/KanjiCorrectOverlay'
 import { useSelection } from '../store/useSelection'
 
 interface PState {
@@ -52,19 +58,37 @@ function reducer(s: PState, a: Act): PState {
   }
 }
 
-function makeDeck(script: Script) {
+function makeDeck(script: Script, onlyDue: boolean) {
   const st = useSelection.getState()
+  if (onlyDue) {
+    return buildDueKanaDeck(script, st.stats)
+  }
   return buildDeck({ ...st, script }, { stats: st.stats, srsMode: st.srsMode })
 }
 
-function Session({ script }: { script: Script }) {
-  const [s, dispatch] = useReducer(reducer, undefined, () => init(makeDeck(script)))
+function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
+  const [s, dispatch] = useReducer(reducer, undefined, () => init(makeDeck(script, onlyDue)))
   const inputRef = useRef<HTMLInputElement>(null)
   const timer = useRef<number | undefined>(undefined)
   const startedAt = useRef(Date.now())
+  const responseTimerRef = useRef(createResponseTimer())
   const saved = useRef(false)
+  const [correctPulseKey, setCorrectPulseKey] = useState(0)
   const done = s.i >= s.q.length
   const card = s.q[s.i]
+
+  useEffect(() => {
+    responseTimerRef.current.reset()
+  }, [s.i, s.q])
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) responseTimerRef.current.pause()
+      else responseTimerRef.current.resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
 
   // catat sesi satu kali setiap putaran selesai (termasuk Restart / Retry)
   useEffect(() => {
@@ -75,6 +99,9 @@ function Session({ script }: { script: Script }) {
     }
     if (saved.current || !s.q.length) return
     saved.current = true
+    const acc = accuracy(s.ok, s.q.length)
+    fireQuizConfetti(acc)
+    playQuizWinSound()
     const { mode, comp } = useSelection.getState()
     void queueSession({
       script,
@@ -90,7 +117,12 @@ function Session({ script }: { script: Script }) {
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const stat = (correct: boolean) => {
-    if (!s.wrong && card?.id) void recordAnswer(card.id, correct)
+    if (!s.wrong && card?.id) {
+      const elapsedMs = responseTimerRef.current.getElapsedMs()
+      const rating = gradeObjectiveResponse(correct, elapsedMs)
+      void recordAnswer(card.id, correct, rating)
+      void scheduleFsrsReminderNotification(true)
+    }
   }
   const check = (value: string, enter: boolean) => {
     if (done || s.lock) return
@@ -98,10 +130,13 @@ function Session({ script }: { script: Script }) {
     const a = norm(card.ans)
     if (!v) return
     if (v === a) {
+      playCorrectSound()
+      setCorrectPulseKey((k) => k + 1)
       stat(true)
       dispatch({ t: 'good' })
       timer.current = window.setTimeout(() => dispatch({ t: 'next' }), 320)
-    } else if (enter || (card.kind === 'single' && v.length >= a.length)) {
+    } else if (enter || (card.kind !== 'word' && v.length >= a.length)) {
+      playWrongSound()
       stat(false)
       dispatch({ t: 'wrong' })
     }
@@ -148,22 +183,58 @@ function Session({ script }: { script: Script }) {
   const backUrl = `/${script}/${useSelection.getState().mode === 'char' ? 'flashcard' : 'word'}`
 
   if (!s.q.length) {
+    if (onlyDue) {
+      return (
+        <div className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center text-muted">
+          <div className="text-3xl mb-2">🎉</div>
+          <h2 className="text-xl sm:text-2xl font-bold text-ink mb-2">Semua Huruf Jatuh Tempo Selesai!</h2>
+          <p className="mb-5 text-sm sm:text-base max-w-md">
+            Tidak ada huruf {scriptTitle(script)} yang sedang jatuh tempo saat ini. Anda bisa melanjutkan latihan bebas atau kembali ke daftar huruf.
+          </p>
+          <div className="flex justify-center gap-3 flex-wrap">
+            <Link
+              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
+              to={`/practice/${script}`}
+              onClick={() => {
+                const cur = useSelection.getState()
+                if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
+                  cur.useDefault(script)
+                }
+              }}
+            >
+              Mulai Latihan Bebas
+            </Link>
+            <Link
+              className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
+              to={backUrl}
+            >
+              Kembali ke Daftar
+            </Link>
+          </div>
+        </div>
+      )
+    }
     const word = useSelection.getState().mode === 'word'
     return (
       <div className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center text-muted">
         <p className="mb-5 text-base">
           {word ? 'Tidak ada kata yang cocok dengan kolom yang dipilih.' : 'Belum ada kolom yang dipilih.'}
           <br />
-          Pilih kolom di Beranda, atau mulai dengan kolom a.
+          Pilih kelompok huruf di Daftar {script === 'hiragana' ? 'Hiragana' : 'Katakana'}, atau mulai langsung dengan kolom dasar.
         </p>
         <div className="flex justify-center gap-3 flex-wrap">
-          <Link
-            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
-            to={backUrl}
-            onClick={() => useSelection.getState().useDefault(script)}
+          <button
+            type="button"
+            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 cursor-pointer inline-block transition-all"
+            onClick={() => {
+              const st = useSelection.getState()
+              st.setScript(script)
+              st.useDefault(script)
+              dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })
+            }}
           >
-            Gunakan kolom a
-          </Link>
+            Gunakan kolom dasar
+          </button>
           <Link
             className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
             to={backUrl}
@@ -176,20 +247,41 @@ function Session({ script }: { script: Script }) {
   }
 
   if (done) {
+    const remainingDue = onlyDue ? buildDueKanaDeck(script, useSelection.getState().stats) : []
     return (
-      <div className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center">
+      <motion.div
+        initial={{ opacity: 0, y: 16, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+        className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center"
+      >
         <h2 className="text-[64px] md:text-[80px] leading-none m-0 font-light">{accuracy(s.ok, s.q.length)}%</h2>
         <p className="text-muted text-sm md:text-base mt-3 mb-6">
           {s.ok} benar pada percobaan pertama, {s.bad} salah, {s.q.length} kartu
         </p>
         <div className="flex gap-3 justify-center flex-wrap">
-          <button
-            type="button"
-            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm md:text-[15px] px-7 py-3 cursor-pointer inline-block transition-all"
-            onClick={() => dispatch({ t: 'reset', q: makeDeck(script) })}
-          >
-            Mulai Ulang
-          </button>
+          {onlyDue && remainingDue.length === 0 ? (
+            <Link
+              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm md:text-[15px] px-7 py-3 no-underline cursor-pointer inline-block transition-all"
+              to={`/practice/${script}`}
+              onClick={() => {
+                const cur = useSelection.getState()
+                if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
+                  cur.useDefault(script)
+                }
+              }}
+            >
+              Latihan Bebas
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm md:text-[15px] px-7 py-3 cursor-pointer inline-block transition-all"
+              onClick={() => dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })}
+            >
+              Mulai Ulang
+            </button>
+          )}
           {s.mist.length > 0 && (
             <button
               type="button"
@@ -206,7 +298,7 @@ function Session({ script }: { script: Script }) {
             Kembali ke Daftar
           </Link>
         </div>
-      </div>
+      </motion.div>
     )
   }
 
@@ -226,30 +318,37 @@ function Session({ script }: { script: Script }) {
 
   return (
     <div className="flex flex-col justify-between p-0 w-full">
-      <div className="flex flex-col items-center justify-center gap-2 sm:gap-3 py-10 sm:py-16 md:py-40 lg:py-52 text-center">
+      <KanjiCorrectOverlay triggerKey={correctPulseKey} />
+      <div className="flex flex-col items-center justify-center gap-2 sm:gap-3 py-10 sm:py-16 md:py-40 lg:py-52 text-center overflow-hidden">
         <div className="[perspective:1000px] w-full flex justify-center">
-          <div
-            key={s.i}
-            className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 [transform-style:preserve-3d] ${
-              s.rev ? '[transform:rotateY(180deg)]' : ''
-            }`}
-          >
-            <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center">
-              <div className={`jp ${kanaSizeClass}`}>{card.front}</div>
-            </div>
-            <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center">
-              <div
-                className={
-                  card.kind === 'word'
-                    ? 'font-medium text-[clamp(56px,9vh,105px)] text-accent leading-tight'
-                    : 'font-light text-[clamp(110px,16vh,190px)] text-accent leading-none'
-                }
-              >
-                {card.ans}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={s.i}
+              initial={{ opacity: 0, x: 24, scale: 0.96 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -24, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+              className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 [transform-style:preserve-3d] ${
+                s.rev ? '[transform:rotateY(180deg)]' : ''
+              }`}
+            >
+              <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center">
+                <div className={`jp ${kanaSizeClass}`}>{card.front}</div>
               </div>
-              {card.note && <div className="text-muted text-base md:text-lg mt-2">{card.note}</div>}
-            </div>
-          </div>
+              <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center">
+                <div
+                  className={
+                    card.kind === 'word'
+                      ? 'font-medium text-[clamp(56px,9vh,105px)] text-accent leading-tight'
+                      : 'font-light text-[clamp(110px,16vh,190px)] text-accent leading-none'
+                  }
+                >
+                  {card.ans}
+                </div>
+                {card.note && <div className="text-muted text-base md:text-lg mt-2">{card.note}</div>}
+              </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
       <div className="grid grid-cols-1 min-[481px]:grid-cols-[1fr_auto] gap-2 sm:gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-6 border-t border-line pt-3 sm:pt-5 md:pt-6 shrink-0 w-full">
@@ -312,16 +411,47 @@ function Session({ script }: { script: Script }) {
 
 export default function Practice() {
   const { script } = useParams()
+  const location = useLocation()
   const mode = useSelection((s) => s.mode)
   const comp = useSelection((s) => s.comp)
+  const setScript = useSelection((s) => s.setScript)
+  const onlyDue = new URLSearchParams(location.search).get('due') === '1'
+  useEffect(() => {
+    if (script === 'hiragana' || script === 'katakana') {
+      setScript(script)
+    }
+  }, [script, setScript])
   if (script !== 'hiragana' && script !== 'katakana') return <Navigate to="/" replace />
   return (
     <>
-      <div className="flex flex-wrap items-center gap-5 pt-4 pb-5 mb-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-3 sm:gap-5 pt-4 pb-5 mb-2 shrink-0">
         <h1 className="m-0 mr-1 text-[26px] font-bold">{scriptTitle(script)}</h1>
-        <TypeStyleSwitches mode={mode} />
+        {onlyDue ? (
+          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/25 text-xs sm:text-sm">
+            <span className="font-semibold text-accent">Ulang Jatuh Tempo</span>
+            <span className="text-muted">·</span>
+            <Link
+              to={`/practice/${script}`}
+              onClick={() => {
+                const cur = useSelection.getState()
+                if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
+                  cur.useDefault(script)
+                }
+              }}
+              className="text-muted hover:text-ink underline font-medium"
+            >
+              Latihan Bebas
+            </Link>
+          </div>
+        ) : (
+          <TypeStyleSwitches mode={mode} />
+        )}
       </div>
-      <Session key={`${script}-${mode}-${comp}`} script={script} />
+      <Session
+        key={onlyDue ? `${script}-due` : `${script}-${mode}-${comp}`}
+        script={script}
+        onlyDue={onlyDue}
+      />
     </>
   )
 }

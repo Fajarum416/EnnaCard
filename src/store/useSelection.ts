@@ -3,7 +3,8 @@ import { persist } from 'zustand/middleware'
 import { COL_IDS, YOON_IDS, type Script } from '../data/kana'
 import type { Mode, Selection } from '../lib/deck'
 import type { SelectionState } from '../lib/settings'
-import { nextBox, type CardStat } from '../lib/srs'
+import { reviewCardFSRS } from '../lib/fsrs'
+import { shouldUpdateSRS, type CardStat, type ReviewRating } from '../lib/srs'
 
 export type Stat = CardStat
 
@@ -11,13 +12,12 @@ interface Actions {
   setScript: (s: Script) => void
   setMode: (m: Mode) => void
   setComp: (c: boolean) => void
-  setSrsMode: (enabled: boolean) => void
   toggleCol: (script: Script, id: string) => void
   toggleYoon: (script: Script, id: string) => void
   selectAll: (script: Script) => void
   clearAll: (script: Script) => void
   useDefault: (script: Script) => void
-  record: (id: string, correct: boolean) => void
+  record: (id: string, correct: boolean, rating?: ReviewRating) => void
   /** Mengganti seluruh stats dengan data dari server. */
   setStats: (stats: Record<string, Stat>) => void
   /** Menerapkan pilihan dari server. */
@@ -51,12 +51,15 @@ export const useSelection = create<AppState>()(
         setScript: (script) => set({ script }),
         setMode: (mode) => set({ mode }),
         setComp: (comp) => set({ comp }),
-        setSrsMode: (srsMode) => set({ srsMode }),
         toggleCol: (script, id) => set((s) => ({ sel: { ...s.sel, [script]: toggle(s.sel[script], id) } })),
         toggleYoon: (script, id) => set((s) => ({ selY: { ...s.selY, [script]: toggle(s.selY[script], id) } })),
         selectAll: (script) => patch(script, [...YOON_IDS], [...COL_IDS]),
         clearAll: (script) => patch(script, [], []),
-        useDefault: (script) => patch(script, ['ki'], ['a']),
+        useDefault: (script) =>
+          set((s) => ({
+            sel: { ...s.sel, [script]: s.sel[script].length > 0 ? s.sel[script] : ['a'] },
+            selY: { ...s.selY, [script]: s.selY[script].length > 0 ? s.selY[script] : ['ki'] },
+          })),
         setStats: (stats) => set({ stats }),
         applySelection: (s) => set({ ...s }),
         resetOnLogout: () =>
@@ -65,20 +68,23 @@ export const useSelection = create<AppState>()(
             mode: 'char',
             comp: false,
             srsMode: true,
-            sel: { hiragana: [], katakana: [] },
-            selY: { hiragana: [], katakana: [] },
+            sel: { hiragana: ['a'], katakana: ['a'] },
+            selY: { hiragana: ['ki'], katakana: ['ki'] },
             stats: {},
           }),
-        record: (id, correct) =>
+        record: (id, correct, rating) =>
           set((s) => {
-            const cur = s.stats[id] ?? { ok: 0, no: 0, box: 1 }
-            const curBox = cur.box ?? 1
-            const updatedBox = nextBox(curBox, correct)
+            const cur = s.stats[id]
+            const now = Date.now()
+            const canUpdateSRS = shouldUpdateSRS(cur, correct, now)
+            const resolvedRating: ReviewRating = rating ?? (correct ? 'good' : 'again')
+            const srsResult = canUpdateSRS ? reviewCardFSRS(cur, resolvedRating, now) : null
             const next: Stat = {
-              ok: correct ? cur.ok + 1 : cur.ok,
-              no: correct ? cur.no : cur.no + 1,
-              box: updatedBox,
-              lastReviewedAt: Date.now(),
+              ok: (cur?.ok ?? 0) + (correct ? 1 : 0),
+              no: (cur?.no ?? 0) + (correct ? 0 : 1),
+              box: srsResult ? srsResult.box : cur?.box ?? 1,
+              lastReviewedAt: srsResult ? now : cur?.lastReviewedAt,
+              fsrs: srsResult ? srsResult.fsrs : cur?.fsrs,
             }
             return { stats: { ...s.stats, [id]: next } }
           }),

@@ -1,6 +1,13 @@
 import type { KanjiExample, KanjiItem } from '../data/kanji/types'
 
 export type KanjiQuizStage = 'match' | 'choice' | 'compound'
+export type KanjiChoiceDirection = 'kanji_to_meaning' | 'meaning_to_kanji' | 'kanji_to_reading'
+
+export const KANJI_CHOICE_DIRECTION_LABELS: Record<KanjiChoiceDirection, string> = {
+  kanji_to_meaning: 'Kanji → Arti',
+  meaning_to_kanji: 'Arti → Kanji',
+  kanji_to_reading: 'Kanji → Bacaan',
+}
 
 export interface KanjiMatchRound {
   targets: KanjiItem[]
@@ -38,8 +45,47 @@ function shuffleArray<T>(input: T[], rng: () => number = Math.random): T[] {
   return arr
 }
 
+export function getKanjiDisplayReading(item: KanjiItem): string {
+  const kun = item.kunyomi?.trim()
+  const on = item.onyomi?.trim()
+  if (kun && kun !== '-') return kun
+  if (on && on !== '-') return on
+  return ''
+}
+
+function getKanjiChoiceOptionKey(item: KanjiItem, direction: KanjiChoiceDirection): string {
+  if (direction === 'meaning_to_kanji') {
+    return item.kanji.trim().toLowerCase()
+  }
+  if (direction === 'kanji_to_reading') {
+    return getKanjiDisplayReading(item).toLowerCase()
+  }
+  return item.meaning.trim().toLowerCase()
+}
+
 /**
- * Menghasilkan daftar opsi pilihan ganda Kanji (1 jawaban benar + pengecoh unik)
+ * Memilih arah soal pilihan ganda Kanji secara bervariasi:
+ * - `kanji_to_meaning` & `meaning_to_kanji` selalu tersedia.
+ * - `kanji_to_reading` dipakai hanya jika item memiliki bacaan & bab punya >= 4 bacaan unik.
+ */
+export function pickKanjiChoiceDirection(
+  target: KanjiItem,
+  pool: KanjiItem[],
+  index: number,
+): KanjiChoiceDirection {
+  const targetReading = getKanjiDisplayReading(target)
+  const uniqueReadings = new Set(pool.map(getKanjiDisplayReading).filter(Boolean)).size
+
+  const available: KanjiChoiceDirection[] = ['kanji_to_meaning', 'meaning_to_kanji']
+  if (targetReading && uniqueReadings >= 4) {
+    available.push('kanji_to_reading')
+  }
+
+  return available[Math.abs(index) % available.length]
+}
+
+/**
+ * Menghasilkan daftar opsi pilihan ganda Kanji (1 jawaban benar + pengecoh unik sesuai arah soal)
  * yang sudah diacak posisinya.
  */
 export function generateKanjiQuizOptions(
@@ -47,9 +93,10 @@ export function generateKanjiQuizOptions(
   pool: KanjiItem[],
   count: number = 4,
   rng: () => number = Math.random,
+  direction: KanjiChoiceDirection = 'kanji_to_meaning',
 ): KanjiItem[] {
   const distractors: KanjiItem[] = []
-  const seenMeanings = new Set<string>([target.meaning.trim().toLowerCase()])
+  const seenKeys = new Set<string>([getKanjiChoiceOptionKey(target, direction)])
 
   const candidates = shuffleArray(
     pool.filter((k) => k.id !== target.id),
@@ -58,11 +105,10 @@ export function generateKanjiQuizOptions(
 
   for (const item of candidates) {
     if (distractors.length >= count - 1) break
-    const normMeaning = item.meaning.trim().toLowerCase()
-    if (!seenMeanings.has(normMeaning)) {
-      seenMeanings.add(normMeaning)
-      distractors.push(item)
-    }
+    const key = getKanjiChoiceOptionKey(item, direction)
+    if (!key || seenKeys.has(key)) continue
+    seenKeys.add(key)
+    distractors.push(item)
   }
 
   return shuffleArray([target, ...distractors], rng)

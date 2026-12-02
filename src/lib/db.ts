@@ -1,4 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie'
+import type { FSRSCardSnapshot, ReviewRating } from './fsrs'
+import type { SessionDetails } from './sessionDetails'
 
 /** userId '' = dibuat saat belum login; diklaim oleh akun yang login berikutnya di perangkat ini. */
 export interface PendingAnswer {
@@ -6,6 +8,9 @@ export interface PendingAnswer {
   userId: string
   kanaId: string
   correct: boolean
+  rating?: ReviewRating
+  box?: number
+  fsrs?: FSRSCardSnapshot
   at: number
 }
 
@@ -28,6 +33,9 @@ export interface PendingVocabAnswer {
   level: string
   chapter: number
   correct: boolean
+  rating?: ReviewRating
+  box?: number
+  fsrs?: FSRSCardSnapshot
   at: number
 }
 
@@ -40,6 +48,7 @@ export interface PendingVocabSession {
   correctCards: number
   durationSec: number
   startedAt: string
+  details?: SessionDetails
 }
 
 export interface PendingKanjiAnswer {
@@ -49,6 +58,9 @@ export interface PendingKanjiAnswer {
   level: string
   chapter: number
   correct: boolean
+  rating?: ReviewRating
+  box?: number
+  fsrs?: FSRSCardSnapshot
   at: number
 }
 
@@ -61,6 +73,7 @@ export interface PendingKanjiSession {
   correctCards: number
   durationSec: number
   startedAt: string
+  details?: SessionDetails
 }
 
 export interface CachedVocabChapter {

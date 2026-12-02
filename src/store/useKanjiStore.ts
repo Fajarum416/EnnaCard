@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { getBox, isDue, nextBox, type CardStat } from '../lib/srs'
+import { reviewCardFSRS } from '../lib/fsrs'
+import { shouldUpdateSRS, type CardStat, type ReviewRating } from '../lib/srs'
 import type { KanjiItem } from '../data/kanji/types'
 
 export interface KanjiProgressStore {
   stats: Record<string, CardStat> // key: kanjiId
-  recordAnswer: (kanjiId: string, isCorrect: boolean) => void
+  recordAnswer: (kanjiId: string, isCorrect: boolean, rating?: ReviewRating) => void
   getKanjiStat: (kanjiId: string) => CardStat | undefined
   getChapterStats: (items: KanjiItem[]) => {
     total: number
@@ -15,10 +16,8 @@ export interface KanjiProgressStore {
     noCount: number
     accuracy: number
   }
-  resetChapterStats: (items: KanjiItem[]) => void
   resetOnLogout: () => void
   setStats: (stats: Record<string, CardStat>) => void
-  mergeStats: (incoming: Record<string, CardStat>) => void
 }
 
 export const useKanjiStore = create<KanjiProgressStore>()(
@@ -26,20 +25,21 @@ export const useKanjiStore = create<KanjiProgressStore>()(
     (set, get) => ({
       stats: {},
 
-      recordAnswer: (kanjiId: string, isCorrect: boolean) => {
+      recordAnswer: (kanjiId: string, isCorrect: boolean, rating?: ReviewRating) => {
         set((state) => {
           const prev = state.stats[kanjiId]
-          const currentBox = getBox(prev)
           const now = Date.now()
-          // Naik box hanya jika kartu salah (reset ke Box 1) atau sudah jatuh tempo (isDue)
-          const canUpdateSRS = !isCorrect || isDue(prev, now)
-          const newBox = canUpdateSRS ? nextBox(currentBox, isCorrect) : currentBox
+          // Perbarui jadwal FSRS jika salah, sedang Learning/Relearning, atau sudah jatuh tempo (cegah spam over-review)
+          const canUpdateSRS = shouldUpdateSRS(prev, isCorrect, now)
+          const resolvedRating: ReviewRating = rating ?? (isCorrect ? 'good' : 'again')
+          const srsResult = canUpdateSRS ? reviewCardFSRS(prev, resolvedRating, now) : null
 
           const updated: CardStat = {
             ok: (prev?.ok ?? 0) + (isCorrect ? 1 : 0),
             no: (prev?.no ?? 0) + (isCorrect ? 0 : 1),
-            box: newBox,
-            lastReviewedAt: canUpdateSRS ? now : prev?.lastReviewedAt,
+            box: srsResult ? srsResult.box : prev?.box ?? 1,
+            lastReviewedAt: srsResult ? now : prev?.lastReviewedAt,
+            fsrs: srsResult ? srsResult.fsrs : prev?.fsrs,
           }
 
           return {
@@ -85,42 +85,12 @@ export const useKanjiStore = create<KanjiProgressStore>()(
         }
       },
 
-      resetChapterStats: (items: KanjiItem[]) => {
-        set((state) => {
-          const newStats = { ...state.stats }
-          for (const item of items) {
-            delete newStats[item.id]
-          }
-          return { stats: newStats }
-        })
-      },
-
       resetOnLogout: () => {
         set({ stats: {} })
       },
 
       setStats: (stats: Record<string, CardStat>) => {
         set({ stats })
-      },
-
-      mergeStats: (incoming: Record<string, CardStat>) => {
-        set((state) => {
-          const updated = { ...state.stats }
-          for (const [id, stat] of Object.entries(incoming)) {
-            const existing = updated[id]
-            if (!existing) {
-              updated[id] = stat
-            } else {
-              updated[id] = {
-                ok: Math.max(existing.ok, stat.ok),
-                no: Math.max(existing.no, stat.no),
-                box: Math.max(existing.box ?? 1, stat.box ?? 1),
-                lastReviewedAt: Math.max(existing.lastReviewedAt ?? 0, stat.lastReviewedAt ?? 0) || undefined,
-              }
-            }
-          }
-          return { stats: updated }
-        })
       },
     }),
     {

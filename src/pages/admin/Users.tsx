@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fetchUsers, setRole, type AdminUser } from '../../lib/admin'
+import { formatLearningLevel } from '../../lib/learningPreferences'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
 import { showToast } from '../../store/useToast'
@@ -74,6 +75,7 @@ export default function AdminUsers() {
     return (
       (u.display_name && u.display_name.toLowerCase().includes(q)) ||
       (u.email && u.email.toLowerCase().includes(q)) ||
+      (u.teacher_name && u.teacher_name.toLowerCase().includes(q)) ||
       u.id.toLowerCase().includes(q)
     )
   })
@@ -208,6 +210,20 @@ export default function AdminUsers() {
                             )}
                           </div>
                           <div className="text-muted text-[11px] truncate">{u.email || u.id}</div>
+                          {(u.learning_level || u.teacher_name) && (
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              {u.learning_level && (
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-accent/10 text-accent text-[10px] font-semibold">
+                                  {formatLearningLevel(u.learning_level)}
+                                </span>
+                              )}
+                              {u.teacher_name && (
+                                <span className="text-[10px] text-muted truncate">
+                                  Sensei: {u.teacher_name}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>

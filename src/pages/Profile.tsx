@@ -1,6 +1,15 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../store/useAuth'
+import { motion } from 'motion/react'
+import { resizeImageToAvatarDataUrl } from '../lib/avatar'
+import {
+  ALL_LEARNING_MODULES,
+  formatLearningLevel,
+  formatModuleLabel,
+  type LearningLevel,
+  type LearningModule,
+} from '../lib/learningPreferences'
+import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../store/useAuth'
 import { showToast } from '../store/useToast'
 
 interface ProfileProps {
@@ -10,58 +19,41 @@ interface ProfileProps {
 
 const AVATAR_PRESET_SEEDS = ['Sakura', 'Fuji', 'Kitsune', 'Neko', 'Daruma', 'Samurai']
 
-function resizeImageToAvatarDataUrl(file: File, size: number = 192): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Gagal membaca file gambar'))
-    reader.onload = () => {
-      const img = new Image()
-      img.onerror = () => reject(new Error('File bukan gambar yang valid'))
-      img.onload = () => {
-        const canvas = document.createElement('canvas')
-        canvas.width = size
-        canvas.height = size
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
-          reject(new Error('Canvas tidak tersedia'))
-          return
-        }
-        const minSide = Math.min(img.width, img.height)
-        const sx = (img.width - minSide) / 2
-        const sy = (img.height - minSide) / 2
-        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size)
-        const webp = canvas.toDataURL('image/webp', 0.82)
-        if (webp.startsWith('data:image/webp')) {
-          resolve(webp)
-        } else {
-          resolve(canvas.toDataURL('image/jpeg', 0.82))
-        }
-      }
-      img.src = String(reader.result ?? '')
-    }
-    reader.readAsDataURL(file)
-  })
-}
-
 export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
   const user = useAuth((s) => s.user)
   const role = useAuth((s) => s.role)
+  const profile = useAuth((s) => s.profile)
   const updateProfile = useAuth((s) => s.updateProfile)
+  const saveLearningPreferences = useAuth((s) => s.saveLearningPreferences)
 
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [draftName, setDraftName] = useState('')
   const [draftAvatar, setDraftAvatar] = useState('')
+  const [prefModalOpen, setPrefModalOpen] = useState(false)
+  const [savingPref, setSavingPref] = useState(false)
+  const [draftTeacher, setDraftTeacher] = useState('')
+  const [draftLevel, setDraftLevel] = useState<LearningLevel>('beginner')
+  const [draftModules, setDraftModules] = useState<LearningModule[]>(ALL_LEARNING_MODULES)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!editModalOpen && !prefModalOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (editModalOpen && !saving) setEditModalOpen(false)
+        if (prefModalOpen && !savingPref) setPrefModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [editModalOpen, saving, prefModalOpen, savingPref])
 
   if (!user) return <Navigate to="/" replace />
 
-  const fullName = user.user_metadata?.full_name || 'Pelajar'
+  const fullName = resolveDisplayName(user, profile, 'Pelajar')
   const email = user.email || '-'
-  const avatarUrl =
-    user.user_metadata?.avatar_url ||
-    user.user_metadata?.picture ||
-    `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(user.email ?? 'User')}`
+  const avatarUrl = resolveAvatarUrl(user, profile, 'User')
   const providerRaw = (user.app_metadata?.provider as string | undefined) || 'email'
   const providerLabel = providerRaw.charAt(0).toUpperCase() + providerRaw.slice(1)
   const joinedAt = user.created_at
@@ -76,6 +68,48 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
     setDraftName(fullName)
     setDraftAvatar(avatarUrl)
     setEditModalOpen(true)
+  }
+
+  const openPrefEditor = () => {
+    setDraftTeacher(profile?.teacherName ?? '')
+    setDraftLevel(profile?.learningLevel ?? 'beginner')
+    setDraftModules(profile?.enabledModules ?? ALL_LEARNING_MODULES)
+    setPrefModalOpen(true)
+  }
+
+  const toggleDraftModule = (mod: LearningModule) => {
+    setDraftModules((prev) => {
+      if (prev.includes(mod)) {
+        if (prev.length <= 1) {
+          showToast('Minimal 1 modul belajar harus aktif.', 'error')
+          return prev
+        }
+        return prev.filter((m) => m !== mod)
+      }
+      return [...prev, mod]
+    })
+  }
+
+  const handleSavePreferences = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (draftModules.length === 0) {
+      showToast('Pilih minimal 1 modul belajar.', 'error')
+      return
+    }
+    setSavingPref(true)
+    const err = await saveLearningPreferences({
+      teacherName: draftTeacher.trim(),
+      learningLevel: draftLevel,
+      enabledModules: draftModules,
+      onboardingCompleted: true,
+    })
+    setSavingPref(false)
+    if (err) {
+      showToast(err, 'error')
+      return
+    }
+    showToast('Preferensi belajar berhasil diperbarui.', 'success')
+    setPrefModalOpen(false)
   }
 
   const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -115,23 +149,40 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
   }
 
   return (
-    <div className="max-w-lg sm:max-w-2xl w-full mx-auto">
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22 }}
+      className="max-w-lg sm:max-w-2xl w-full mx-auto"
+    >
       <h1 className="text-lg sm:text-2xl font-bold mt-0 mb-3 sm:mb-5">Profil Pengguna</h1>
 
       {/* Account Header Card */}
       <div className="w-full bg-panel border border-line rounded-xl p-3 sm:p-6 mb-3 sm:mb-5">
         <div className="flex items-center gap-3 sm:gap-4">
-          <button
+          <motion.button
             type="button"
             onClick={openEditor}
             title="Ubah avatar & nama"
-            className="relative group w-11 h-11 sm:w-16 sm:h-16 rounded-full overflow-hidden ring-2 ring-line shrink-0 cursor-pointer"
+            aria-label="Ubah avatar & nama"
+            whileTap={{ scale: 0.94 }}
+            whileHover={{ scale: 1.05 }}
+            initial={{ scale: 0.85, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+            className="relative group w-12 h-12 sm:w-[72px] sm:h-[72px] shrink-0 cursor-pointer"
           >
-            <img alt={fullName} className="w-full h-full object-cover" src={avatarUrl} />
-            <span className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[10px] sm:text-xs font-bold text-white">
-              Ubah
+            <span className="block w-full h-full rounded-full overflow-hidden ring-2 ring-line group-hover:ring-accent transition-all">
+              <img alt={fullName} className="w-full h-full object-cover" src={avatarUrl} />
             </span>
-          </button>
+            {/* Badge edit di luar lingkaran agar selalu terlihat (juga di layar sentuh) */}
+            <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-accent text-white flex items-center justify-center shadow-md ring-2 ring-panel">
+              <svg className="w-2.5 h-2.5 sm:w-3 sm:h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+            </span>
+          </motion.button>
 
           <div className="min-w-0 flex-1">
             <h2 className="m-0 sm:mb-1 text-sm sm:text-xl font-bold truncate">{fullName}</h2>
@@ -218,6 +269,49 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
             </ul>
           </div>
         </div>
+      </div>
+
+      {/* Preferensi Belajar */}
+      <div className="w-full bg-panel border border-line rounded-xl p-3 sm:p-6">
+        <div className="flex items-center justify-between gap-2 mb-2 sm:mb-4">
+          <h3 className="m-0 text-xs sm:text-base font-semibold">Preferensi Belajar</h3>
+          <button
+            type="button"
+            onClick={openPrefEditor}
+            className="btn btn-xs sm:btn-sm bg-pill hover:bg-pill-on border border-line text-ink rounded-full px-3"
+          >
+            Atur Preferensi
+          </button>
+        </div>
+        <dl className="m-0 divide-y divide-line text-xs sm:text-sm">
+          <div className="py-1.5 sm:py-3 flex justify-between gap-3 sm:gap-4 flex-wrap">
+            <dt className="text-muted">Nama Guru / Sensei</dt>
+            <dd className="m-0 font-medium text-ink text-right">
+              {profile?.teacherName || <span className="text-muted italic">Belum diisi</span>}
+            </dd>
+          </div>
+          <div className="py-1.5 sm:py-3 flex justify-between gap-3 sm:gap-4 flex-wrap">
+            <dt className="text-muted">Level Saat Ini</dt>
+            <dd className="m-0 font-medium text-ink text-right">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent/10 border border-accent/25 text-[11px] font-semibold text-accent">
+                {formatLearningLevel(profile?.learningLevel ?? 'beginner')}
+              </span>
+            </dd>
+          </div>
+          <div className="pt-1.5 sm:pt-3 flex justify-between items-start gap-3 sm:gap-4 flex-wrap">
+            <dt className="text-muted">Modul Latihan Aktif</dt>
+            <dd className="m-0 flex flex-wrap justify-end gap-1.5">
+              {(profile?.enabledModules ?? ALL_LEARNING_MODULES).map((mod) => (
+                <span
+                  key={mod}
+                  className="inline-flex items-center px-2 py-0.5 rounded-full bg-pill border border-line text-[11px] font-semibold text-ink"
+                >
+                  {formatModuleLabel(mod)}
+                </span>
+              ))}
+            </dd>
+          </div>
+        </dl>
       </div>
 
       {/* Account Identity Details */}
@@ -357,6 +451,108 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
           <button>close</button>
         </form>
       </dialog>
-    </div>
+
+      {/* Modal Preferensi Belajar */}
+      <dialog className={`modal ${prefModalOpen ? 'modal-open' : ''}`}>
+        <div className="modal-box bg-panel border border-line text-ink rounded-2xl max-w-md w-full p-5 sm:p-6">
+          <h3 className="m-0 text-base sm:text-lg font-bold">Atur Preferensi Belajar</h3>
+          <p className="text-xs text-muted mt-1 mb-4">
+            Sesuaikan level, nama guru, dan modul latihan yang tampil di Portal, Navbar, dan Dasbor.
+          </p>
+
+          <form onSubmit={handleSavePreferences} className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-muted">Nama Guru / Sensei (opsional)</span>
+              <input
+                type="text"
+                maxLength={80}
+                value={draftTeacher}
+                onChange={(e) => setDraftTeacher(e.target.value)}
+                placeholder="Contoh: Tanaka Sensei / Bu Rina"
+                className="input input-bordered input-sm bg-bg border-line w-full"
+              />
+            </label>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted block">Level Belajar Saat Ini</span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { value: 'beginner', label: 'Pemula (Kana)' },
+                    { value: 'n5', label: 'JLPT N5' },
+                    { value: 'n4', label: 'JLPT N4' },
+                    { value: 'jft', label: 'JFT-Basic' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setDraftLevel(opt.value)}
+                    className={`px-3 py-2 rounded-xl border text-xs font-semibold text-left cursor-pointer transition-colors ${
+                      draftLevel === opt.value
+                        ? 'bg-accent/15 border-accent text-accent'
+                        : 'bg-bg border-line text-ink hover:bg-pill'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-medium text-muted block">Modul Latihan Aktif</span>
+              <div className="grid grid-cols-2 gap-2">
+                {ALL_LEARNING_MODULES.map((mod) => {
+                  const active = draftModules.includes(mod)
+                  return (
+                    <button
+                      key={mod}
+                      type="button"
+                      onClick={() => toggleDraftModule(mod)}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-ok/15 border-ok text-ok'
+                          : 'bg-bg border-line text-muted hover:text-ink'
+                      }`}
+                    >
+                      <span>{formatModuleLabel(mod)}</span>
+                      <span>{active ? '✓' : '+'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="modal-action border-t border-line pt-3 mt-0 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingPref}
+                onClick={() => setPrefModalOpen(false)}
+                className="btn btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-full px-4"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingPref}
+                className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-full px-5 font-semibold"
+              >
+                {savingPref ? 'Menyimpan...' : 'Simpan'}
+              </button>
+            </div>
+          </form>
+        </div>
+        <form
+          method="dialog"
+          className="modal-backdrop"
+          onClick={() => {
+            if (!savingPref) setPrefModalOpen(false)
+          }}
+        >
+          <button>close</button>
+        </form>
+      </dialog>
+    </motion.div>
   )
 }

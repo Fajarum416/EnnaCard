@@ -4,13 +4,13 @@ import { SlidingTabs } from '../../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../../data/kana'
 import { type KanjiLevel } from '../../data/kanji'
 import { fetchUserDetail, resetProgress, setDisabled, setRole, type MaterialSessionRow, type UserDetail } from '../../lib/admin'
+import { formatLearningLevel, formatModuleLabel } from '../../lib/learningPreferences'
 import { TOTAL_CARDS, masteryLevel, percent, streak, type Level, type ProgressRow } from '../../lib/mastery'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
-import { useSelection } from '../../store/useSelection'
-import { useVocabStore } from '../../store/useVocabStore'
-import { useKanjiStore } from '../../store/useKanjiStore'
-import { showToast } from '../../store/useToast'
+import { showToast, useToast } from '../../store/useToast'
+import { clearAllLocalProgress } from '../../lib/sync'
+import { scheduleFsrsReminderNotification } from '../../lib/notifications'
 
 const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: string }> = {
   none: {
@@ -42,6 +42,7 @@ const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: 
 
 function calcCollectionStats(ids: string[], progressMap: Map<string, ProgressRow>) {
   let learned = 0
+  let mastered = 0
   let okCount = 0
   let noCount = 0
   for (const id of ids) {
@@ -49,11 +50,21 @@ function calcCollectionStats(ids: string[], progressMap: Map<string, ProgressRow
     if (!s) continue
     okCount += s.ok
     noCount += s.no
-    if (s.box >= 4) learned++
+    if (s.ok > 0) learned++
+    if (s.box >= 4) mastered++
   }
   const total = okCount + noCount
   const accuracy = total > 0 ? Math.round((okCount / total) * 100) : 0
-  return { learned, okCount, noCount, accuracy }
+  return { learned, mastered, okCount, noCount, accuracy }
+}
+
+const DIRECTION_BADGE_LABELS: Record<string, string> = {
+  jp_to_id: 'JP→ID',
+  id_to_jp: 'ID→JP',
+  kanji_to_kana: 'Kanji→Kana',
+  kanji_to_meaning: 'Kanji→Arti',
+  meaning_to_kanji: 'Arti→Kanji',
+  kanji_to_reading: 'Kanji→Baca',
 }
 
 function MaterialSessionsTable({ title, rows }: { title: string; rows: MaterialSessionRow[] }) {
@@ -76,22 +87,70 @@ function MaterialSessionsTable({ title, rows }: { title: string; rows: MaterialS
                 <th>Benar</th>
                 <th>Akurasi</th>
                 <th>Durasi</th>
+                <th>Rincian Pengerjaan</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((s, idx) => {
                 const acc = s.total_cards > 0 ? Math.round((s.correct_cards / s.total_cards) * 100) : 0
+                const d = s.details
                 return (
                   <tr key={s.id} className="hover:bg-pill/20">
                     <th className="tabular-nums text-muted">{idx + 1}</th>
-                    <td>{new Date(s.started_at).toLocaleString('id-ID')}</td>
-                    <td>
+                    <td className="whitespace-nowrap">{new Date(s.started_at).toLocaleString('id-ID')}</td>
+                    <td className="whitespace-nowrap">
                       <span className="font-semibold text-ink uppercase">{s.level}</span> · Bab {s.chapter}
                     </td>
                     <td className="tabular-nums">{s.total_cards}</td>
                     <td className="text-ok font-semibold tabular-nums">{s.correct_cards}</td>
                     <td className="font-semibold tabular-nums">{acc}%</td>
-                    <td className="text-muted">{s.duration_sec ? `${s.duration_sec} dtk` : '-'}</td>
+                    <td className="text-muted whitespace-nowrap">{s.duration_sec ? `${s.duration_sec} dtk` : '-'}</td>
+                    <td>
+                      {!d ? (
+                        <span className="text-xs text-muted">-</span>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1 min-w-[200px]">
+                          {d.mode && (
+                            <span
+                              className={`badge badge-xs font-semibold ${
+                                d.mode === 'flashcard' ? 'badge-soft badge-accent' : 'badge-soft badge-primary'
+                              }`}
+                            >
+                              {d.mode === 'flashcard' ? 'Flashcard FSRS' : 'Quiz'}
+                            </span>
+                          )}
+                          {d.stages?.match && (
+                            <span className="badge badge-xs badge-ghost border border-line tabular-nums">
+                              Match {d.stages.match.ok}/{d.stages.match.ok + d.stages.match.no}
+                            </span>
+                          )}
+                          {d.stages?.choice && (
+                            <span className="badge badge-xs badge-ghost border border-line tabular-nums">
+                              Pilgan {d.stages.choice.ok}/{d.stages.choice.ok + d.stages.choice.no}
+                            </span>
+                          )}
+                          {d.stages?.compound && (
+                            <span className="badge badge-xs badge-ghost border border-line tabular-nums">
+                              Rangkai {d.stages.compound.ok}/{d.stages.compound.ok + d.stages.compound.no}
+                            </span>
+                          )}
+                          {d.directions &&
+                            Object.entries(d.directions).map(([dirKey, pair]) => (
+                              <span
+                                key={dirKey}
+                                className="badge badge-xs badge-ghost border border-line tabular-nums"
+                              >
+                                {DIRECTION_BADGE_LABELS[dirKey] ?? dirKey} {pair.ok}/{pair.ok + pair.no}
+                              </span>
+                            ))}
+                          {d.ratings && (
+                            <span className="text-[11px] text-muted tabular-nums whitespace-nowrap">
+                              · M:{d.ratings.easy} I:{d.ratings.good} S:{d.ratings.hard} L:{d.ratings.again}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                   </tr>
                 )
               })}
@@ -187,7 +246,7 @@ export default function AdminUserDetail() {
     })
     .filter((w) => {
       const s = vocabProgress.get(w.id)
-      return s && (s.no > 0 || (s.ok > 0 && s.box === 1))
+      return Boolean(s && s.no > 0 && s.box < 4)
     })
     .sort((a, b) => (vocabProgress.get(b.id)?.no ?? 0) - (vocabProgress.get(a.id)?.no ?? 0))
 
@@ -206,8 +265,8 @@ export default function AdminUserDetail() {
     if (!s || s.ok + s.no === 0) kanjiNone++
     else if (s.box >= 4) kanjiMastered++
     else if (s.box === 3) kanjiAlmost++
-    else if (s.box === 2) kanjiLearning++
-    else kanjiWeak++
+    else if (s.no > s.ok) kanjiWeak++
+    else kanjiLearning++
   }
   const kanjiPct = totalKanjiItems > 0 ? Math.round((kanjiMastered / totalKanjiItems) * 100) : 0
 
@@ -218,7 +277,7 @@ export default function AdminUserDetail() {
     })
     .filter((k) => {
       const s = kanjiProgress.get(k.id)
-      return s && (s.no > 0 || (s.ok > 0 && s.box === 1))
+      return Boolean(s && s.no > 0 && s.box < 4)
     })
     .sort((a, b) => (kanjiProgress.get(b.id)?.no ?? 0) - (kanjiProgress.get(a.id)?.no ?? 0))
 
@@ -230,9 +289,9 @@ export default function AdminUserDetail() {
     try {
       await resetProgress(profile.id)
       if (isSelf) {
-        useSelection.getState().setStats({})
-        useVocabStore.getState().setStats({})
-        useKanjiStore.getState().setStats({})
+        await clearAllLocalProgress()
+        useToast.getState().dismissByTag('fsrs-reminder')
+        void scheduleFsrsReminderNotification(false)
       }
       ;(document.getElementById('reset_confirm_modal') as HTMLDialogElement | null)?.close()
       showToast('Seluruh progres dan riwayat sesi berhasil direset.', 'success')
@@ -316,6 +375,21 @@ export default function AdminUserDetail() {
                 <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-ink">
                   🔥 Beruntun: {userStreak} hari
                 </span>
+                {profile.learning_level && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent font-semibold">
+                    Level: {formatLearningLevel(profile.learning_level)}
+                  </span>
+                )}
+                {profile.teacher_name && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-ink">
+                    Sensei: {profile.teacher_name}
+                  </span>
+                )}
+                {Array.isArray(profile.enabled_modules) && profile.enabled_modules.length > 0 && (
+                  <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-muted">
+                    Modul: {profile.enabled_modules.map((m) => formatModuleLabel(m)).join(', ')}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -729,7 +803,7 @@ export default function AdminUserDetail() {
                         </div>
                         <div className="space-y-1 pt-1.5 border-t border-line/50">
                           <div className="flex justify-between text-[11px] text-muted">
-                            <span>Hafal: {stats.learned}/{ch.words.length}</span>
+                            <span>Dipelajari: {stats.learned}/{ch.words.length} · Hafal: {stats.mastered}</span>
                             <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
                           </div>
                           <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden">
@@ -804,7 +878,7 @@ export default function AdminUserDetail() {
                         <span className="text-[10px] font-bold text-accent">{k.level} Bab {k.chapter}</span>
                         <span className="badge badge-soft badge-error badge-xs font-semibold">{s?.no ?? 0}x</span>
                       </div>
-                      <div className="font-bold font-japanese text-xl text-ink">{k.kanji}</div>
+                      <div className="font-medium font-japanese text-xl text-ink">{k.kanji}</div>
                       <div className="text-[11px] font-meaning text-muted truncate">{k.meaning}</div>
                     </div>
                   )
@@ -864,7 +938,7 @@ export default function AdminUserDetail() {
                         </div>
                         <div className="space-y-1 pt-1.5 border-t border-line/50">
                           <div className="flex justify-between text-[11px] text-muted">
-                            <span>Hafal: {stats.learned}/{ch.items.length}</span>
+                            <span>Dipelajari: {stats.learned}/{ch.items.length} · Hafal: {stats.mastered}</span>
                             <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
                           </div>
                           <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden">
