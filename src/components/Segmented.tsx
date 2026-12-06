@@ -101,21 +101,3 @@ export function SlidingTabs<T extends string>({
     </div>
   )
 }
-
-interface Props<T extends string> {
-  label: string
-  value: T
-  options: { value: T; text: string }[]
-  onChange: (v: T) => void
-}
-
-export function Segmented<T extends string>({ label, value, options, onChange }: Props<T>) {
-  return (
-    <SlidingTabs
-      ariaLabel={label}
-      value={value}
-      options={options.map((o) => ({ value: o.value, label: o.text }))}
-      onChange={onChange}
-    />
-  )
-}

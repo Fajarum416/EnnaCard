@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { SlidingTabs } from '../../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../../data/kana'
 import { type KanjiLevel } from '../../data/kanji'
 import { fetchUserDetail, resetProgress, setDisabled, setRole, type MaterialSessionRow, type UserDetail } from '../../lib/admin'
+import { formatRelativeDue, summarizeCollectionDue, summarizeUserDetailDue } from '../../lib/adminDue'
 import { formatLearningLevel, formatModuleLabel } from '../../lib/learningPreferences'
 import { TOTAL_CARDS, masteryLevel, percent, streak, type Level, type ProgressRow } from '../../lib/mastery'
 import { useAuth } from '../../store/useAuth'
@@ -177,9 +179,9 @@ export default function AdminUserDetail() {
   const [avatarError, setAvatarError] = useState(false)
   const [resetting, setResetting] = useState(false)
 
-  const load = () => {
+  const load = useCallback((silent: boolean = false) => {
     if (!id) return
-    setLoading(true)
+    if (!silent) setLoading(true)
     fetchUserDetail(id)
       .then((res) => {
         setData(res)
@@ -187,14 +189,20 @@ export default function AdminUserDetail() {
         setLoading(false)
       })
       .catch((err) => {
-        setError(err.message)
+        if (!silent) setError(err.message)
         setLoading(false)
       })
-  }
+  }, [id])
 
   useEffect(() => {
-    load()
-  }, [id])
+    load(false)
+  }, [load])
+
+  const { isLive, nowTick } = useAdminRealtime({
+    channelName: 'admin-user-detail-live',
+    userId: id,
+    onDataChange: () => load(true),
+  })
 
   if (loading) return <p className="text-muted text-[13px] text-center py-10">Memuat data pengguna...</p>
   if (error || !data) {
@@ -328,6 +336,9 @@ export default function AdminUserDetail() {
   }
 
   const fallbackInitials = (profile.display_name || profile.email || 'U').trim().slice(0, 2).toUpperCase()
+  const userDue = summarizeUserDetailDue(progress, vocabProgress, kanjiProgress, nowTick)
+  const activeKanaIds = Array.from(progress.keys()).filter((k) => k.startsWith(`${activeTab}:`))
+  const activeKanaDue = summarizeCollectionDue(activeKanaIds, progress, nowTick)
 
   return (
     <div className="space-y-4 md:space-y-5">
@@ -500,6 +511,35 @@ export default function AdminUserDetail() {
             </div>
           </div>
         </div>
+
+        {/* Ringkasan Jadwal FSRS Siswa */}
+        <div className="mt-2.5 sm:mt-3.5 pt-2.5 sm:pt-3.5 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="flex items-center flex-wrap gap-1.5 text-[11px] sm:text-xs">
+            <span className="font-semibold text-ink">Jadwal FSRS:</span>
+            {userDue.totalDue > 0 ? (
+              <>
+                <span className="badge badge-soft badge-warning badge-xs sm:badge-sm font-bold tabular-nums">
+                  {userDue.totalDue} kartu jatuh tempo ({formatRelativeDue(userDue.oldestDueAt, nowTick)})
+                </span>
+                <span className="text-muted">
+                  Kana {userDue.kanaDue} · Kosakata {userDue.vocabDue} · Kanji {userDue.kanjiDue}
+                </span>
+              </>
+            ) : userDue.nextDueAt ? (
+              <span className="badge badge-soft badge-success badge-xs sm:badge-sm font-semibold">
+                Semua aman · Review berikutnya {formatRelativeDue(userDue.nextDueAt, nowTick)}
+              </span>
+            ) : (
+              <span className="text-muted">Belum ada jadwal FSRS tercatat</span>
+            )}
+          </div>
+          {isLive && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-ok/15 border border-ok/30 text-[10px] font-semibold text-ok self-start sm:self-auto shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
+              Live
+            </span>
+          )}
+        </div>
       </div>
 
       {/* 3 Category Tabs */}
@@ -549,7 +589,18 @@ export default function AdminUserDetail() {
           <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 md:p-6 shadow-sm">
             <div className="flex justify-between items-start sm:items-center flex-nowrap gap-2 sm:gap-3 mb-3 md:mb-4">
               <div className="min-w-0">
-                <h3 className="m-0 text-sm sm:text-base md:text-lg font-semibold text-ink">Heatmap Hafalan Karakter</h3>
+                <div className="flex items-center flex-wrap gap-2">
+                  <h3 className="m-0 text-sm sm:text-base md:text-lg font-semibold text-ink">Heatmap Hafalan Karakter</h3>
+                  {activeKanaDue.dueCount > 0 ? (
+                    <span className="badge badge-soft badge-warning badge-xs sm:badge-sm font-bold tabular-nums">
+                      {activeKanaDue.dueCount} due · {formatRelativeDue(activeKanaDue.oldestDueAt, nowTick)}
+                    </span>
+                  ) : activeKanaDue.nextDueAt ? (
+                    <span className="badge badge-soft badge-success badge-xs sm:badge-sm font-semibold">
+                      Review {formatRelativeDue(activeKanaDue.nextDueAt, nowTick)}
+                    </span>
+                  ) : null}
+                </div>
                 <p className="text-muted text-[11px] sm:text-xs md:text-sm leading-snug mt-0.5 mb-0">
                   Status hafalan tiap huruf berdasarkan tingkat akurasi & Leitner Box.
                 </p>
@@ -592,7 +643,7 @@ export default function AdminUserDetail() {
                       const level = masteryLevel(stat)
                       const st = LEVEL_STYLES[level]
                       const title = stat
-                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Kotak: ${stat.box}`
+                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Kotak: ${stat.box}${stat.dueAt ? `, FSRS: ${formatRelativeDue(stat.dueAt)}` : ''}`
                         : `${cell.k} (${cell.r}) - Belum dicoba`
                       return (
                         <div
@@ -622,7 +673,7 @@ export default function AdminUserDetail() {
                       const level = masteryLevel(stat)
                       const st = LEVEL_STYLES[level]
                       const title = stat
-                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Kotak: ${stat.box}`
+                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Kotak: ${stat.box}${stat.dueAt ? `, FSRS: ${formatRelativeDue(stat.dueAt)}` : ''}`
                         : `${cell.k} (${cell.r}) - Belum dicoba`
                       return (
                         <div
@@ -792,6 +843,7 @@ export default function AdminUserDetail() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {started.map(({ ch, stats }) => {
                     const pct = ch.words.length > 0 ? Math.round((stats.learned / ch.words.length) * 100) : 0
+                    const chDue = summarizeCollectionDue(ch.words.map((w) => w.id), vocabProgress, nowTick)
                     return (
                       <div key={ch.id} className="bg-bg/40 border border-line rounded-xl p-3 space-y-2">
                         <div>
@@ -809,6 +861,18 @@ export default function AdminUserDetail() {
                           <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden">
                             <div className="bg-accent h-full" style={{ width: `${pct}%` }} />
                           </div>
+                          {chDue.dueCount > 0 ? (
+                            <div className="flex items-center justify-between text-[10px] pt-0.5">
+                              <span className="badge badge-soft badge-warning badge-xs font-bold tabular-nums">
+                                {chDue.dueCount} jatuh tempo
+                              </span>
+                              <span className="text-error font-medium">{formatRelativeDue(chDue.oldestDueAt, nowTick)}</span>
+                            </div>
+                          ) : chDue.nextDueAt ? (
+                            <div className="text-[10px] text-ok font-medium pt-0.5">
+                              Review {formatRelativeDue(chDue.nextDueAt, nowTick)}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     )
@@ -927,6 +991,7 @@ export default function AdminUserDetail() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   {started.map(({ ch, stats }) => {
                     const pct = ch.items.length > 0 ? Math.round((stats.learned / ch.items.length) * 100) : 0
+                    const chDue = summarizeCollectionDue(ch.items.map((i) => i.id), kanjiProgress, nowTick)
                     return (
                       <div key={ch.id} className="bg-bg/40 border border-line rounded-xl p-3 space-y-2">
                         <div>
@@ -944,6 +1009,18 @@ export default function AdminUserDetail() {
                           <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden">
                             <div className="bg-accent h-full" style={{ width: `${pct}%` }} />
                           </div>
+                          {chDue.dueCount > 0 ? (
+                            <div className="flex items-center justify-between text-[10px] pt-0.5">
+                              <span className="badge badge-soft badge-warning badge-xs font-bold tabular-nums">
+                                {chDue.dueCount} jatuh tempo
+                              </span>
+                              <span className="text-error font-medium">{formatRelativeDue(chDue.oldestDueAt, nowTick)}</span>
+                            </div>
+                          ) : chDue.nextDueAt ? (
+                            <div className="text-[10px] text-ok font-medium pt-0.5">
+                              Review {formatRelativeDue(chDue.nextDueAt, nowTick)}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
                     )

@@ -1,22 +1,53 @@
-import { useEffect, useState } from 'react'
-import { fetchOverview, type Overview } from '../../lib/admin'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useAdminRealtime } from '../../hooks/useAdminRealtime'
+import { fetchOverview, fetchUsers, type AdminUser, type Overview } from '../../lib/admin'
+import { formatRelativeDue } from '../../lib/adminDue'
 
 export default function AdminOverview() {
   const [data, setData] = useState<Overview | null>(null)
+  const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    fetchOverview()
-      .then((res) => {
-        setData(res)
+  const loadData = useCallback((silent: boolean = false) => {
+    if (!silent) setLoading(true)
+    Promise.all([fetchOverview(), fetchUsers()])
+      .then(([overviewRes, usersRes]) => {
+        setData(overviewRes)
+        setUsers(usersRes)
         setLoading(false)
       })
       .catch((err) => {
-        setError(err.message)
+        if (!silent) setError(err.message)
         setLoading(false)
       })
   }, [])
+
+  useEffect(() => {
+    loadData(false)
+  }, [loadData])
+
+  const { isLive, nowTick } = useAdminRealtime({
+    channelName: 'admin-overview-live',
+    onDataChange: () => loadData(true),
+  })
+
+  const dueUsers = useMemo(() => {
+    return users
+      .filter((u) => !u.disabled && u.due.totalDue > 0)
+      .sort((a, b) => {
+        if (b.due.totalDue !== a.due.totalDue) return b.due.totalDue - a.due.totalDue
+        const aOld = a.due.oldestDueAt ? Date.parse(a.due.oldestDueAt) : Number.MAX_SAFE_INTEGER
+        const bOld = b.due.oldestDueAt ? Date.parse(b.due.oldestDueAt) : Number.MAX_SAFE_INTEGER
+        return aOld - bOld
+      })
+  }, [users])
+
+  const totalDueCards = useMemo(
+    () => dueUsers.reduce((acc, u) => acc + u.due.totalDue, 0),
+    [dueUsers],
+  )
 
   if (loading) return <p className="text-muted text-[13px] text-center py-10">Memuat ringkasan admin...</p>
   if (error) return <p className="text-bad text-center py-10">Kesalahan: {error}</p>
@@ -24,14 +55,22 @@ export default function AdminOverview() {
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div>
-        <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">Ringkasan Admin</h2>
-        <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
-          Pantau jumlah pengguna aktif dan daftar huruf yang paling sering salah.
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">Ringkasan Admin</h2>
+          <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
+            Pantau jumlah pengguna aktif dan daftar huruf yang paling sering salah.
+          </p>
+        </div>
+        {isLive && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ok/15 border border-ok/30 text-[11px] font-semibold text-ok shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
+            Live
+          </span>
+        )}
       </div>
 
-      <div className="stats stats-horizontal shadow-sm w-full grid grid-cols-3 bg-panel border border-line rounded-2xl overflow-hidden">
+      <div className="stats stats-horizontal shadow-sm w-full grid grid-cols-2 lg:grid-cols-4 bg-panel border border-line rounded-2xl overflow-hidden">
         <div className="stat px-2.5 py-2.5 sm:px-4 sm:py-3.5 md:px-6 md:py-5 min-w-0">
           <div className="stat-figure hidden sm:flex w-10 h-10 md:w-12 md:h-12 rounded-xl bg-pill border border-line text-ink items-center justify-center">
             <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
@@ -73,6 +112,101 @@ export default function AdminOverview() {
           <div className="stat-value text-ok text-lg sm:text-2xl md:text-3xl font-black tabular-nums">{data.wau}</div>
           <div className="stat-desc text-muted text-[11px] md:text-xs hidden sm:block">7 hari terakhir</div>
         </div>
+
+        <div className="stat px-2.5 py-2.5 sm:px-4 sm:py-3.5 md:px-6 md:py-5 min-w-0">
+          <div className="stat-figure hidden sm:flex w-10 h-10 md:w-12 md:h-12 rounded-xl bg-warning/15 text-warning items-center justify-center">
+            <svg className="w-5 h-5 md:w-6 md:h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+            </svg>
+          </div>
+          <div className="stat-title text-warning text-[10px] sm:text-xs md:text-sm truncate">
+            <span className="sm:hidden">Jatuh Tempo</span>
+            <span className="hidden sm:inline">Siswa Jatuh Tempo</span>
+          </div>
+          <div className="stat-value text-warning text-lg sm:text-2xl md:text-3xl font-black tabular-nums">{dueUsers.length}</div>
+          <div className="stat-desc text-muted text-[11px] md:text-xs hidden sm:block">
+            {totalDueCards > 0 ? `${totalDueCards} kartu tertunda` : 'Semua jadwal aman'}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 md:p-6 shadow-sm">
+        <div className="flex items-center justify-between gap-2 mb-3 md:mb-4">
+          <div>
+            <h3 className="m-0 text-sm sm:text-base md:text-lg font-semibold text-ink">
+              Siswa Jatuh Tempo FSRS
+            </h3>
+            <p className="text-[11px] sm:text-xs text-muted m-0 mt-0.5">
+              Daftar siswa yang memiliki materi melewati jadwal review (diurutkan dari tunggakan terbanyak).
+            </p>
+          </div>
+          <span className={`badge badge-soft badge-xs md:badge-sm font-semibold ${dueUsers.length > 0 ? 'badge-warning' : 'badge-success'}`}>
+            {dueUsers.length} siswa
+          </span>
+        </div>
+
+        {dueUsers.length === 0 ? (
+          <p className="text-muted text-xs md:text-sm m-0">
+            Belum ada siswa yang memiliki kartu jatuh tempo saat ini.
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-base-content/5 bg-base-100">
+            <table className="table table-xs sm:table-sm md:table-md">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Siswa</th>
+                  <th>Total Tagihan</th>
+                  <th>Jatuh Tempo</th>
+                  <th>Total Due</th>
+                  <th>Jatuh Tempo</th>
+                  <th>Kana</th>
+                  <th>Kosakata</th>
+                  <th>Kanji</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {dueUsers.map((u, idx) => (
+                  <tr key={u.id} className="hover:bg-pill/30">
+                    <th className="tabular-nums text-muted">{idx + 1}</th>
+                    <td>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-ink truncate max-w-[180px]">
+                          {u.display_name || 'Tanpa Nama'}
+                        </div>
+                        {u.teacher_name && (
+                          <div className="text-[11px] text-muted truncate max-w-[180px]">
+                            Sensei: {u.teacher_name}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <span className="badge badge-soft badge-warning badge-xs sm:badge-sm font-bold tabular-nums">
+                        {u.due.totalDue} kartu
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap text-xs font-medium text-error">
+                      {formatRelativeDue(u.due.oldestDueAt, nowTick)}
+                    </td>
+                    <td className="tabular-nums text-ink">{u.due.kanaDue}</td>
+                    <td className="tabular-nums text-ink">{u.due.vocabDue}</td>
+                    <td className="tabular-nums text-ink">{u.due.kanjiDue}</td>
+                    <td>
+                      <Link
+                        to={`/admin/users/${u.id}`}
+                        className="text-accent font-medium text-xs sm:text-[13px] underline hover:opacity-80 whitespace-nowrap"
+                      >
+                        Detail →
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 md:p-6 shadow-sm">

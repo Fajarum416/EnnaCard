@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { fetchUsers, setRole, type AdminUser } from '../../lib/admin'
+import { formatRelativeDue } from '../../lib/adminDue'
 import { formatLearningLevel } from '../../lib/learningPreferences'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
@@ -47,21 +49,32 @@ export default function AdminUsers() {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<'all' | 'user' | 'admin'>('all')
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all')
+  const [dueFilter, setDueFilter] = useState<'all' | 'due' | 'scheduled' | 'none'>('all')
   const [page, setPage] = useState(1)
   const [pendingRole, setPendingRole] = useState<{ user: AdminUser; nextRole: 'user' | 'admin' } | null>(null)
   const [savingRoleId, setSavingRoleId] = useState<string | null>(null)
 
-  useEffect(() => {
+  const loadUsers = useCallback((silent: boolean = false) => {
+    if (!silent) setLoading(true)
     fetchUsers()
       .then((res) => {
         setUsers(res)
         setLoading(false)
       })
       .catch((err) => {
-        setError(err.message)
+        if (!silent) setError(err.message)
         setLoading(false)
       })
   }, [])
+
+  useEffect(() => {
+    loadUsers(false)
+  }, [loadUsers])
+
+  const { isLive, nowTick } = useAdminRealtime({
+    channelName: 'admin-users-live',
+    onDataChange: () => loadUsers(true),
+  })
 
   const totalVocabWords = vocabChapters.reduce((acc, ch) => acc + ch.words.length, 0)
   const totalKanjiItems = kanjiChapters.reduce((acc, ch) => acc + ch.items.length, 0)
@@ -70,6 +83,9 @@ export default function AdminUsers() {
     if (roleFilter !== 'all' && u.role !== roleFilter) return false
     if (statusFilter === 'active' && u.disabled) return false
     if (statusFilter === 'disabled' && !u.disabled) return false
+    if (dueFilter === 'due' && u.due.totalDue === 0) return false
+    if (dueFilter === 'scheduled' && (u.due.totalDue > 0 || !u.due.nextDueAt)) return false
+    if (dueFilter === 'none' && (u.due.totalDue > 0 || Boolean(u.due.nextDueAt))) return false
     const q = search.toLowerCase()
     if (!q) return true
     return (
@@ -116,11 +132,19 @@ export default function AdminUsers() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <div>
-        <h2 className="m-0 text-base sm:text-xl md:text-2xl font-bold text-ink">Daftar Pengguna ({users.length})</h2>
-        <p className="text-muted text-[11px] sm:text-xs md:text-sm leading-snug mt-0.5 mb-0">
-          Pantau progres belajar dan atur peran pengguna per aksara.
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="m-0 text-base sm:text-xl md:text-2xl font-bold text-ink">Daftar Pengguna ({users.length})</h2>
+          <p className="text-muted text-[11px] sm:text-xs md:text-sm leading-snug mt-0.5 mb-0">
+            Pantau progres belajar dan atur peran pengguna per aksara.
+          </p>
+        </div>
+        {isLive && (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ok/15 border border-ok/30 text-[11px] font-semibold text-ok shrink-0">
+            <span className="w-1.5 h-1.5 rounded-full bg-ok animate-pulse" />
+            Live
+          </span>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -161,6 +185,20 @@ export default function AdminUsers() {
               <option value="active">Aktif</option>
               <option value="disabled">Nonaktif</option>
             </select>
+            <select
+              aria-label="Filter jadwal FSRS"
+              className="select select-sm md:select-md col-span-2 sm:w-auto rounded-full border-line bg-pill text-xs md:text-sm font-medium"
+              value={dueFilter}
+              onChange={(e) => {
+                setDueFilter(e.target.value as 'all' | 'due' | 'scheduled' | 'none')
+                setPage(1)
+              }}
+            >
+              <option value="all">Semua Jadwal FSRS</option>
+              <option value="due">Jatuh Tempo</option>
+              <option value="scheduled">Terjadwal (Aman)</option>
+              <option value="none">Belum Ada Jadwal</option>
+            </select>
           </div>
         </div>
 
@@ -178,6 +216,7 @@ export default function AdminUsers() {
               <th>Peran</th>
               <th>Progres Kana</th>
               <th>Kosakata & Kanji</th>
+              <th>Jadwal FSRS</th>
               <th>Login Terakhir</th>
               <th>Aksi</th>
             </tr>
@@ -185,7 +224,7 @@ export default function AdminUsers() {
           <tbody>
             {paginatedUsers.length === 0 ? (
               <tr>
-                <td colSpan={7} className="p-6 text-center text-muted">
+                <td colSpan={8} className="p-6 text-center text-muted">
                   Tidak ada pengguna yang cocok.
                 </td>
               </tr>
@@ -289,6 +328,32 @@ export default function AdminUsers() {
                           <span className="font-semibold tabular-nums">{kanjiPct}%</span>
                         </div>
                       </div>
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {u.due.totalDue > 0 ? (
+                        <div
+                          className="space-y-0.5"
+                          title={`Kana: ${u.due.kanaDue}, Kosakata: ${u.due.vocabDue}, Kanji: ${u.due.kanjiDue}`}
+                        >
+                          <span className="badge badge-soft badge-warning badge-xs font-bold tabular-nums">
+                            {u.due.totalDue} jatuh tempo
+                          </span>
+                          <div className="text-[11px] font-medium text-error">
+                            {formatRelativeDue(u.due.oldestDueAt, nowTick)}
+                          </div>
+                        </div>
+                      ) : u.due.nextDueAt ? (
+                        <div className="space-y-0.5">
+                          <span className="badge badge-soft badge-success badge-xs font-semibold">
+                            Aman
+                          </span>
+                          <div className="text-[11px] text-muted">
+                            {formatRelativeDue(u.due.nextDueAt, nowTick)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-muted">Belum mulai</span>
+                      )}
                     </td>
                     <td className="text-muted text-[13px]">
                       {u.last_login_at ? new Date(u.last_login_at).toLocaleDateString('id-ID') : '-'}

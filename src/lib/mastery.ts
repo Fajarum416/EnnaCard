@@ -2,6 +2,7 @@ export interface ProgressRow {
   ok: number
   no: number
   box: number
+  dueAt?: string | null
 }
 
 export type Level = 'none' | 'weak' | 'learning' | 'almost' | 'mastered'

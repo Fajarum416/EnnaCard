@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Script } from '../data/kana'
 import { buildDeck, buildDueKanaDeck, shuffle, type Card } from '../lib/deck'
@@ -9,6 +9,7 @@ import { gradeObjectiveResponse } from '../lib/fsrs'
 import { createResponseTimer } from '../lib/responseTimer'
 import { scheduleFsrsReminderNotification } from '../lib/notifications'
 import { fireQuizConfetti, playCorrectSound, playQuizWinSound, playWrongSound } from '../lib/quizFeedback'
+import { setQuizLeaveGuard } from '../lib/quizNavigationGuard'
 import { TypeStyleSwitches, scriptTitle } from '../components/TypeStyleSwitches'
 import { KanjiCorrectOverlay } from '../components/kanji/KanjiCorrectOverlay'
 import { useSelection } from '../store/useSelection'
@@ -67,6 +68,7 @@ function makeDeck(script: Script, onlyDue: boolean) {
 }
 
 function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
+  const navigate = useNavigate()
   const [s, dispatch] = useReducer(reducer, undefined, () => init(makeDeck(script, onlyDue)))
   const inputRef = useRef<HTMLInputElement>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -74,8 +76,22 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
   const responseTimerRef = useRef(createResponseTimer())
   const saved = useRef(false)
   const [correctPulseKey, setCorrectPulseKey] = useState(0)
+  const [pendingLeaveTo, setPendingLeaveTo] = useState<string | null>(null)
   const done = s.i >= s.q.length
   const card = s.q[s.i]
+  const inProgress = !done && s.q.length > 0 && (s.i > 0 || s.wrong)
+
+  useEffect(() => {
+    if (!inProgress) {
+      setQuizLeaveGuard(null)
+      return
+    }
+    setQuizLeaveGuard((targetTo) => {
+      setPendingLeaveTo(targetTo)
+      return true
+    })
+    return () => setQuizLeaveGuard(null)
+  }, [inProgress])
 
   useEffect(() => {
     responseTimerRef.current.reset()
@@ -151,7 +167,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
     const onKey = (e: KeyboardEvent) => {
       if (done || s.lock) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog[open], dialog.modal-open')) return
 
       const target = e.target as HTMLElement | null
       const inInput = target === inputRef.current
@@ -405,6 +421,39 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
           </small>
         </div>
       </div>
+
+      {pendingLeaveTo && (
+        <dialog className="modal modal-open">
+          <div className="modal-box bg-panel border border-line rounded-2xl max-w-sm">
+            <h3 className="font-bold text-base sm:text-lg text-ink m-0">Keluar dari Sesi Latihan?</h3>
+            <p className="text-xs sm:text-sm text-muted py-3 m-0">
+              Sesi latihan {scriptTitle(script)} masih berjalan ({s.i} dari {s.q.length} kartu selesai). Yakin ingin keluar sekarang?
+            </p>
+            <div className="modal-action mt-2 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingLeaveTo(null)}
+                className="btn btn-sm rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold cursor-pointer"
+              >
+                Lanjut Latihan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingLeaveTo
+                  setPendingLeaveTo(null)
+                  setQuizLeaveGuard(null)
+                  navigate(target)
+                }}
+                className="btn btn-sm rounded-xl btn-error text-white font-semibold cursor-pointer"
+              >
+                Ya, Keluar
+              </button>
+            </div>
+          </div>
+          <div className="modal-backdrop bg-black/40" onClick={() => setPendingLeaveTo(null)} />
+        </dialog>
+      )}
     </div>
   )
 }

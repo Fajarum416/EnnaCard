@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { motion } from 'motion/react'
+import { ImageCropModal } from '../components/ImageCropModal'
 import { Logo } from '../components/Logo'
-import { resizeImageToAvatarDataUrl } from '../lib/avatar'
 import {
   ALL_LEARNING_MODULES,
   type LearningLevel,
@@ -45,9 +45,10 @@ export default function OnboardingPage() {
     profile?.enabledModules?.length ? profile.enabledModules : [...ALL_LEARNING_MODULES],
   )
   const [saving, setSaving] = useState(false)
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
-  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -55,13 +56,7 @@ export default function OnboardingPage() {
       showToast('Ukuran gambar maksimal 5 MB.', 'error')
       return
     }
-    try {
-      const dataUrl = await resizeImageToAvatarDataUrl(file, 192)
-      setAvatarPreview(dataUrl)
-      setCustomAvatarUrl(dataUrl)
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error')
-    }
+    setPendingAvatarFile(file)
   }
 
   const toggleModule = (mod: LearningModule) => {
@@ -386,6 +381,20 @@ export default function OnboardingPage() {
         )}
         </motion.div>
       </motion.div>
+
+      <ImageCropModal
+        file={pendingAvatarFile}
+        title="Atur Foto Profil"
+        cropShape="round"
+        outputSize={256}
+        allowPassthrough={false}
+        onCancel={() => setPendingAvatarFile(null)}
+        onConfirm={(res) => {
+          setAvatarPreview(res.dataUrl)
+          setCustomAvatarUrl(res.dataUrl)
+          setPendingAvatarFile(null)
+        }}
+      />
     </div>
   )
 }

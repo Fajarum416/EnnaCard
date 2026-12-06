@@ -1,10 +1,13 @@
 import { useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { SlidingTabs } from '../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../data/kana'
 import { COMP_WORDS, WORDS } from '../data/words'
 import { buildDeck, compositeWordOk, selectedChars, wordOk, type Mode } from '../lib/deck'
+import { ALL_LEARNING_MODULES, isModuleEnabled } from '../lib/learningPreferences'
 import { isDue } from '../lib/srs'
 import { TypeStyleSwitches, scriptTitle } from '../components/TypeStyleSwitches'
+import { useAuth } from '../store/useAuth'
 import { useSelection } from '../store/useSelection'
 
 interface Props {
@@ -16,6 +19,13 @@ interface Props {
 export default function Home({ script, mode, onHint }: Props) {
   const navigate = useNavigate()
   const st = useSelection()
+  const user = useAuth((s) => s.user)
+  const role = useAuth((s) => s.role)
+  const profile = useAuth((s) => s.profile)
+  const enabledModules =
+    user && role !== 'admin' && profile ? profile.enabledModules : ALL_LEARNING_MODULES
+  const canSwitchScript =
+    isModuleEnabled(enabledModules, 'hiragana') && isModuleEnabled(enabledModules, 'katakana')
   const sc = script
   useEffect(() => {
     st.setScript(script)
@@ -134,6 +144,22 @@ export default function Home({ script, mode, onHint }: Props) {
     <>
       <div className="flex flex-wrap items-center gap-3 sm:gap-5 pt-2 pb-3 mb-5 sm:pt-4 sm:pb-5 sm:mb-10">
         <h1 className="m-0 mr-1 text-[26px] font-bold">{scriptTitle(sc)}</h1>
+        {canSwitchScript && (
+          <SlidingTabs
+            ariaLabel="Pilih Aksara Kana"
+            value={sc}
+            onChange={(next) => navigate(`/${next}/${mode === 'char' ? 'flashcard' : 'word'}`)}
+            className="flex w-full sm:w-auto sm:inline-flex items-center gap-1 bg-pill p-1 rounded-xl border border-line"
+            indicatorClassName="bg-panel rounded-lg shadow-sm"
+            buttonClassName="flex-1 sm:flex-initial px-3 py-1.5 sm:py-1 rounded-lg text-xs sm:text-sm font-bold text-center"
+            activeButtonClassName="text-accent"
+            inactiveButtonClassName="text-muted hover:text-ink"
+            options={[
+              { value: 'hiragana', label: 'Hiragana' },
+              { value: 'katakana', label: 'Katakana' },
+            ]}
+          />
+        )}
         <TypeStyleSwitches
           mode={mode}
           onModeChange={(m) => navigate(`/${script}/${m === 'char' ? 'flashcard' : 'word'}`)}
