@@ -229,28 +229,16 @@ export function KanjiMatchStage({
               )}
 
               {isMatched ? (
-                (() => {
-                  const readingHint = getReadingHint(item)
-                  return (
-                    <motion.div
-                      initial={{ scale: 0.6, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-                      className={`flex items-center gap-1.5 bg-success text-white px-2.5 py-0.5 rounded-full text-xs font-bold shadow-sm max-w-[calc(100%-16px)] ${
-                        hasImage ? 'absolute bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap' : ''
-                      }`}
-                    >
-                      <span className="font-japanese text-sm">{item.kanji}</span>
-                      {readingHint && (
-                        <>
-                          <span>·</span>
-                          <span className="font-japanese truncate max-w-[110px]">{readingHint}</span>
-                        </>
-                      )}
-                      <span>✓</span>
-                    </motion.div>
-                  )
-                })()
+                <motion.div
+                  initial={{ scale: 0.6, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 20 }}
+                  className={`flex items-center justify-center bg-success text-white w-7 h-7 sm:w-8 sm:h-8 rounded-full text-sm font-bold shadow-sm ${
+                    hasImage ? 'absolute bottom-2 left-1/2 -translate-x-1/2' : ''
+                  }`}
+                >
+                  <span>✓</span>
+                </motion.div>
               ) : !hasImage ? (
                 <span className="text-[11px] font-medium text-muted">
                   Pasangkan Kanji

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ImageCropModal } from '../../components/ImageCropModal'
 import { SlidingTabs } from '../../components/Segmented'
 import { AdminFlipCard } from '../../components/admin/AdminFlipCard'
 import { FieldLabel, SlideOverDrawer, type DrawerStep } from '../../components/admin/SlideOverDrawer'
@@ -87,6 +88,7 @@ export default function AdminKanji() {
   const [kMeaning, setKMeaning] = useState('')
   const [kMnemonic, setKMnemonic] = useState('')
   const [kImage, setKImage] = useState('')
+  const [pendingKanjiImage, setPendingKanjiImage] = useState<File | null>(null)
   const [kExamples, setKExamples] = useState<KanjiExample[]>([])
 
   useEffect(() => {
@@ -358,19 +360,30 @@ export default function AdminKanji() {
     }
   }
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file || !kId) return
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran gambar maksimal 5 MB.')
+      return
+    }
+    setPendingKanjiImage(file)
+  }
+
+  const handleConfirmKanjiImage = async (croppedFile: File) => {
+    if (!kId) return
     setUploadingImg(true)
     setError(null)
     try {
-      const publicUrl = await uploadKanjiImage(file, kId)
+      const publicUrl = await uploadKanjiImage(croppedFile, kId)
       setKImage(publicUrl)
       showSuccess('Gambar ilustrasi berhasil diunggah.')
     } catch (err: any) {
       setError(err?.message ?? 'Gagal mengunggah gambar ilustrasi')
     } finally {
       setUploadingImg(false)
+      setPendingKanjiImage(null)
     }
   }
 
@@ -1443,6 +1456,16 @@ export default function AdminKanji() {
           </div>
         </div>
       </dialog>
+
+      <ImageCropModal
+        file={pendingKanjiImage}
+        title="Potong Ilustrasi Kanji"
+        cropShape="rect"
+        outputSize={512}
+        allowPassthrough
+        onCancel={() => setPendingKanjiImage(null)}
+        onConfirm={(res) => handleConfirmKanjiImage(res.file)}
+      />
     </div>
   )
 }

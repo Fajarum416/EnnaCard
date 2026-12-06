@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { useNowTick } from '../../hooks/useNowTick'
 import { SlidingTabs } from '../../components/Segmented'
 import { type KanjiItem, type KanjiLevel } from '../../data/kanji'
 import { isGuestChapterUnlocked } from '../../lib/learningPreferences'
@@ -15,6 +16,9 @@ import { buildDueFlashcardQueue } from '../../lib/fsrsQueue'
 import { getNextDueInfo } from '../../lib/fsrsReminder'
 import { bumpRating, bumpScorePair, createEmptyRatings, type SessionDetails } from '../../lib/sessionDetails'
 import { sortDeckBySRS } from '../../lib/srs'
+import { setQuizLeaveGuard } from '../../lib/quizNavigationGuard'
+import { pickQuizSticker } from '../../lib/stickers'
+import { useStickerStore } from '../../store/useStickerStore'
 import {
   buildKanjiQuizPlan,
   type KanjiChoiceDirection,
@@ -71,7 +75,8 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   const [isQuizComplete, setIsQuizComplete] = useState(false)
   const [isDueOnlyQuiz, setIsDueOnlyQuiz] = useState(false)
   const [quizMistakes, setQuizMistakes] = useState<KanjiItem[]>([])
-  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'back' | null>(null)
+  const [pendingNavTarget, setPendingNavTarget] = useState<string | null>(null)
+  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'back' | 'navigate' | null>(null)
   const [sessionCorrect, setSessionCorrect] = useState(0)
   const [sessionIncorrect, setSessionIncorrect] = useState(0)
   const [correctPulseKey, setCorrectPulseKey] = useState(0)
@@ -203,12 +208,24 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   }, [chapterData, validLevel, chapterNum, initQuizPlan, location.key, location.search])
 
   const kanjiStats = useKanjiStore((s) => s.stats)
+  const stickerRules = useStickerStore((s) => s.rules)
   const currentItem: KanjiItem | undefined = items[currentIndex]
   const totalCards = items.length
+  const nowTick = useNowTick(isQuizComplete, 15_000)
   const nextDueInfo = useMemo(
-    () => (chapterData ? getNextDueInfo(chapterData.items, kanjiStats) : null),
-    [chapterData, kanjiStats],
+    () => (chapterData ? getNextDueInfo(chapterData.items, kanjiStats, nowTick) : null),
+    [chapterData, kanjiStats, nowTick],
   )
+  const [failedStickerUrl, setFailedStickerUrl] = useState<string | null>(null)
+  const rawQuizStickerUrl = useMemo(() => {
+    if (!isQuizComplete || practiceMode !== 'quiz') return null
+    return pickQuizSticker(stickerRules, {
+      correct: sessionCorrect,
+      wrong: sessionIncorrect,
+      accuracy,
+    })
+  }, [isQuizComplete, practiceMode, stickerRules, sessionCorrect, sessionIncorrect, accuracy])
+  const quizStickerUrl = rawQuizStickerUrl && rawQuizStickerUrl !== failedStickerUrl ? rawQuizStickerUrl : null
 
   useEffect(() => {
     responseTimerRef.current.reset()
@@ -274,13 +291,30 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
 
   const handleConfirmExit = () => {
     const action = confirmExitAction
+    const target = pendingNavTarget
     setConfirmExitAction(null)
+    setPendingNavTarget(null)
     if (action === 'flashcard') {
       applyModeChange('flashcard')
     } else if (action === 'back') {
       navigate(backUrl)
+    } else if (action === 'navigate' && target) {
+      navigate(target)
     }
   }
+
+  useEffect(() => {
+    if (!quizInProgress) {
+      setQuizLeaveGuard(null)
+      return
+    }
+    setQuizLeaveGuard((targetTo) => {
+      setPendingNavTarget(targetTo)
+      setConfirmExitAction('navigate')
+      return true
+    })
+    return () => setQuizLeaveGuard(null)
+  }, [quizInProgress])
 
   const handleRestartQuiz = (onlyMistakes: boolean) => {
     if (!chapterData) return
@@ -509,7 +543,7 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
             <div className="text-2xl sm:text-3xl">🎉</div>
             <h2 className="text-lg sm:text-xl font-bold text-ink">Quiz Selesai!</h2>
             <p className="text-[11px] sm:text-xs text-muted">
-              Anda telah menyelesaikan putaran Quiz Kanji untuk {chapterData.title}.
+              Telah menyelesaikan Quiz Kanji {chapterData.title}.
             </p>
           </div>
 
@@ -527,6 +561,22 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
               <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{accuracy}%</div>
             </div>
           </div>
+
+          {quizStickerUrl && (
+            <motion.div
+              initial={{ scale: 0.75, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+              className="flex justify-center pt-1"
+            >
+              <img
+                src={quizStickerUrl}
+                alt="Stiker hasil Quiz Kanji"
+                onError={() => setFailedStickerUrl(quizStickerUrl)}
+                className="w-36 h-36 sm:w-44 sm:h-44 object-contain"
+              />
+            </motion.div>
+          )}
 
           {nextDueInfo && (
             <div className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">

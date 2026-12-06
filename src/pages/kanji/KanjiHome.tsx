@@ -101,9 +101,9 @@ export default function KanjiHome({ onLogin }: KanjiHomeProps) {
           ariaLabel="Pilih Level Kanji"
           value={level}
           onChange={setLevel}
-          className="inline-flex items-center gap-1 sm:gap-1.5 bg-pill p-1 rounded-xl border border-line self-start sm:self-auto"
+          className="flex w-full sm:w-auto sm:inline-flex items-center gap-1 sm:gap-1.5 bg-pill p-1 rounded-xl border border-line"
           indicatorClassName="bg-panel rounded-lg shadow-sm"
-          buttonClassName="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-bold"
+          buttonClassName="flex-1 sm:flex-initial px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-bold text-center"
           activeButtonClassName="text-accent"
           inactiveButtonClassName="text-muted hover:text-ink"
           options={[

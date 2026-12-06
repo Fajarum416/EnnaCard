@@ -25,11 +25,13 @@ import AdminUsers from './pages/admin/Users'
 import AdminUserDetail from './pages/admin/UserDetail'
 import AdminVocab from './pages/admin/AdminVocab'
 import AdminKanji from './pages/admin/AdminKanji'
+import AdminSettings from './pages/admin/AdminSettings'
 import VocabHome from './pages/vocab/VocabHome'
 import VocabPractice from './pages/vocab/VocabPractice'
 import KanjiHome from './pages/kanji/KanjiHome'
 import KanjiPractice from './pages/kanji/KanjiPractice'
 import { InstallPrompt } from './components/InstallPrompt'
+import { MobileDock, shouldHideMobileDock } from './components/MobileDock'
 import { GoogleSignInModal, googleClientId } from './components/GoogleSignInModal'
 import { ToastContainer } from './components/ToastContainer'
 import { showToast, useToast } from './store/useToast'
@@ -42,19 +44,11 @@ import {
 import { computeDueSummary } from './lib/fsrsReminder'
 import { initNotificationListeners, scheduleFsrsReminderNotification } from './lib/notifications'
 import { isQuizSfxEnabled, setQuizSfxEnabled, stopJapaneseSpeech } from './lib/quizFeedback'
+import { requestQuizLeaveGuard } from './lib/quizNavigationGuard'
+import { useStickerStore } from './store/useStickerStore'
 
 function AppContent() {
   const [loginModalOpen, setLoginModalOpen] = useState(false)
-  const [mobileOpen, setMobileOpen] = useState(false)
-  const [openSection, setOpenSection] = useState<'hira' | 'kata' | 'vocab' | 'kanji' | null>(null)
-  const openHira = openSection === 'hira'
-  const openKata = openSection === 'kata'
-  const openVocab = openSection === 'vocab'
-  const openKanji = openSection === 'kanji'
-  const setOpenHira = (v: boolean) => setOpenSection(v ? 'hira' : null)
-  const setOpenKata = (v: boolean) => setOpenSection(v ? 'kata' : null)
-  const setOpenVocab = (v: boolean) => setOpenSection(v ? 'vocab' : null)
-  const setOpenKanji = (v: boolean) => setOpenSection(v ? 'kanji' : null)
   const [scrolled, setScrolled] = useState(false)
   const [sfxEnabled, setSfxEnabled] = useState<boolean>(() => isQuizSfxEnabled())
   const toggleSfx = () => {
@@ -102,6 +96,15 @@ function AppContent() {
   const [syncReady, setSyncReady] = useState(!supabaseEnabled)
   useEffect(() => init(), [init])
   useEffect(() => startSync(), [])
+  useEffect(() => {
+    void useStickerStore.getState().init()
+  }, [])
+  useEffect(() => {
+    if (user && guestMode) {
+      setGuestModeActive(false)
+      setGuestMode(false)
+    }
+  }, [user, guestMode])
   useEffect(() => {
     if (loading) return
     if (!user || !navigator.onLine) {
@@ -238,18 +241,16 @@ function AppContent() {
     lastNotifiedKeyRef.current = ''
   }, [loading, syncReady, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, enabledModules, location.pathname, location.search])
   useEffect(() => {
-    if (!loginModalOpen && !mobileOpen) return
+    if (!loginModalOpen) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (loginModalOpen) {
         setLoginModalOpen(false)
-      } else if (mobileOpen) {
-        setMobileOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [loginModalOpen, mobileOpen])
+  }, [loginModalOpen])
 
   useEffect(() => {
     return initCapacitorListeners({
@@ -279,14 +280,10 @@ function AppContent() {
           setLoginModalOpen(false)
           return true
         }
-        if (mobileOpen) {
-          setMobileOpen(false)
-          return true
-        }
         return false
       },
     })
-  }, [loginModalOpen, mobileOpen])
+  }, [loginModalOpen])
 
   const onDirectGoogleLogin = async () => {
     if (!supabaseEnabled) {
@@ -311,13 +308,14 @@ function AppContent() {
 
   const onLogout = () => {
     closeDropdowns()
-    setMobileOpen(false)
     ;(document.getElementById('logout_confirm_modal') as HTMLDialogElement | null)?.showModal()
   }
 
   const confirmLogout = async () => {
     ;(document.getElementById('logout_confirm_modal') as HTMLDialogElement | null)?.close()
     await signOut()
+    setGuestModeActive(false)
+    setGuestMode(false)
     resetOnLogout()
     useVocabStore.getState().resetOnLogout()
     useKanjiStore.getState().resetOnLogout()
@@ -328,7 +326,6 @@ function AppContent() {
 
   const onDelete = () => {
     closeDropdowns()
-    setMobileOpen(false)
     ;(document.getElementById('delete_account_modal') as HTMLDialogElement | null)?.showModal()
   }
 
@@ -336,6 +333,8 @@ function AppContent() {
     ;(document.getElementById('delete_account_modal') as HTMLDialogElement | null)?.close()
     const err = await deleteAccount()
     if (!err) {
+      setGuestModeActive(false)
+      setGuestMode(false)
       resetOnLogout()
       useVocabStore.getState().resetOnLogout()
       useKanjiStore.getState().resetOnLogout()
@@ -355,6 +354,15 @@ function AppContent() {
         (el as HTMLElement & { hidePopover?: () => void }).hidePopover?.()
       } catch {}
     })
+  }
+
+  const handleGuardedNavClick = (e: React.MouseEvent, to: string) => {
+    closeDropdowns()
+    const currentFull = `${location.pathname}${location.search}`
+    if (currentFull === to || location.pathname === to) return
+    if (requestQuizLeaveGuard(to)) {
+      e.preventDefault()
+    }
   }
 
   const isHiragana = location.pathname.startsWith('/hiragana') || location.pathname.startsWith('/practice/hiragana')
@@ -409,28 +417,6 @@ function AppContent() {
     )
   }
 
-  if (!loading && user && !profileLoaded) {
-    return (
-      <>
-        <BackgroundPattern />
-        <div className="relative z-10 min-h-screen flex items-center justify-center">
-          <span className="loading loading-spinner loading-lg text-accent" />
-        </div>
-      </>
-    )
-  }
-
-  if (!loading && user && !profileLoaded) {
-    return (
-      <>
-        <BackgroundPattern />
-        <div className="relative z-10 min-h-screen flex items-center justify-center">
-          <span className="loading loading-spinner loading-lg text-accent" />
-        </div>
-      </>
-    )
-  }
-
   if (!loading && user && profileLoaded && role !== 'admin' && profile && !profile.onboardingCompleted) {
     return (
       <>
@@ -454,7 +440,11 @@ function AppContent() {
         <div className="navbar bg-transparent w-full px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px] py-3 sm:py-3.5 md:py-4 justify-between">
           {/* Navbar Start: Brand Logo */}
           <div className="navbar-start w-auto">
-            <NavLink to="/" className="flex items-center hover:opacity-90 px-1 no-underline">
+            <NavLink
+              to="/"
+              onClick={(e) => handleGuardedNavClick(e, '/')}
+              className="flex items-center hover:opacity-90 px-1 no-underline"
+            >
               <Logo className="h-7 sm:h-11 w-auto block" />
             </NavLink>
           </div>
@@ -465,6 +455,7 @@ function AppContent() {
             {role === 'admin' && (
               <NavLink
                 to="/admin"
+                onClick={(e) => handleGuardedNavClick(e, '/admin')}
                 title="Admin"
                 aria-label="Admin"
                 className={({ isActive }) =>
@@ -478,61 +469,45 @@ function AppContent() {
                 </svg>
               </NavLink>
             )}
-            {user && role !== 'admin' && (
-              <NavLink
-                to="/dashboard"
-                title="Progres"
-                aria-label="Progres"
-                className={({ isActive }) =>
-                  `sm:hidden inline-flex items-center justify-center p-1.5 no-underline transition-colors ${
-                    isActive ? 'text-accent' : 'text-ink hover:text-accent'
-                  }`
-                }
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.75"
-                  stroke="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z"
-                  />
-                </svg>
-              </NavLink>
-            )}
-
-            {/* Mobile Hamburger Button on Right using swap swap-rotate */}
-            <label
-              className="sm:hidden swap swap-rotate cursor-pointer p-1.5 text-ink hover:text-accent transition-colors"
-              aria-label="Toggle Menu"
+            {/* Mobile Mute / SFX Toggle Button */}
+            <button
+              type="button"
+              onClick={toggleSfx}
+              aria-label={sfxEnabled ? 'Matikan Efek Suara Quiz' : 'Aktifkan Efek Suara Quiz'}
+              title={sfxEnabled ? 'Efek Suara Aktif (Ketuk untuk Mute)' : 'Efek Suara Mati (Mute)'}
+              className={`sm:hidden inline-flex items-center justify-center p-1.5 transition-colors cursor-pointer ${
+                sfxEnabled ? 'text-ink hover:text-accent' : 'text-muted hover:text-ink'
+              }`}
             >
-              <input
-                type="checkbox"
-                checked={mobileOpen}
-                onChange={() => setMobileOpen(!mobileOpen)}
-              />
-              {/* hamburger icon */}
-              <svg
-                className="swap-off fill-current w-6 h-6"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 512 512"
-              >
-                <path d="M64,384H448V341.33H64Zm0-106.67H448V234.67H64ZM64,128v42.67H448V128Z" />
-              </svg>
-              {/* close icon */}
-              <svg
-                className="swap-on fill-current w-6 h-6"
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 512 512"
-              >
-                <polygon points="400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49" />
-              </svg>
-            </label>
+              {sfxEnabled ? (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 0 1 0 12.728M16.463 8.288a5.25 5.25 0 0 1 0 7.424M6.75 8.25l4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75 19.5 12m0 0 2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6 4.72-4.72a.75.75 0 0 1 1.28.53v15.88a.75.75 0 0 1-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.009 9.009 0 0 1 2.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75Z" />
+                </svg>
+              )}
+            </button>
+
+            {/* Mobile Theme Toggle Button (pengganti drawer) */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              className="sm:hidden inline-flex items-center justify-center p-1.5 text-ink hover:text-accent transition-colors cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" />
+                </svg>
+              ) : (
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 3 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 0 0 9.002-5.998Z" />
+                </svg>
+              )}
+            </button>
 
             {/* Mobile Profile Dropdown / Masuk Button (Paling Kanan) */}
             {user ? (
@@ -572,8 +547,21 @@ function AppContent() {
                     )}
                   </li>
                   <li>
-                    <NavLink to="/profile" onClick={closeDropdowns} className="py-2 rounded-xl font-medium">
+                    <NavLink
+                      to="/profile"
+                      onClick={(e) => handleGuardedNavClick(e, '/profile')}
+                      className="py-2 rounded-xl font-medium"
+                    >
                       Profil Saya
+                    </NavLink>
+                  </li>
+                  <li>
+                    <NavLink
+                      to="/?guide=1"
+                      onClick={(e) => handleGuardedNavClick(e, '/?guide=1')}
+                      className="py-2 rounded-xl font-medium"
+                    >
+                      Info &amp; Panduan
                     </NavLink>
                   </li>
                   <li className="border-t border-line mt-1 pt-1">
@@ -641,7 +629,7 @@ function AppContent() {
               <NavLink
                 to="/"
                 end
-                onClick={closeDropdowns}
+                onClick={(e) => handleGuardedNavClick(e, '/')}
                 className={({ isActive }) =>
                   `text-base font-semibold no-underline ${isActive ? 'text-accent font-bold' : ''}`
                 }
@@ -663,7 +651,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/hiragana/flashcard"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/hiragana/flashcard')}
                       className={dropdownItemClass(location.pathname === '/hiragana/flashcard')}
                     >
                       Flashcard Hiragana
@@ -672,7 +660,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/hiragana/word"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/hiragana/word')}
                       className={dropdownItemClass(location.pathname === '/hiragana/word')}
                     >
                       Kata Hiragana
@@ -697,7 +685,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/katakana/flashcard"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/katakana/flashcard')}
                       className={dropdownItemClass(location.pathname === '/katakana/flashcard')}
                     >
                       Flashcard Katakana
@@ -706,7 +694,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/katakana/word"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/katakana/word')}
                       className={dropdownItemClass(location.pathname === '/katakana/word')}
                     >
                       Kata Katakana
@@ -731,7 +719,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/vocab?level=n5"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/vocab?level=n5')}
                       className={dropdownItemClass(activeVocabLevel === 'n5')}
                     >
                       N5
@@ -740,7 +728,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/vocab?level=n4"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/vocab?level=n4')}
                       className={dropdownItemClass(activeVocabLevel === 'n4')}
                     >
                       N4
@@ -766,7 +754,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/kanji?level=n5"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/kanji?level=n5')}
                       className={dropdownItemClass(activeKanjiLevel === 'n5')}
                     >
                       JLPT N5
@@ -775,7 +763,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/kanji?level=n4"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/kanji?level=n4')}
                       className={dropdownItemClass(activeKanjiLevel === 'n4')}
                     >
                       JLPT N4
@@ -784,7 +772,7 @@ function AppContent() {
                   <li>
                     <Link
                       to="/kanji?level=jft"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/kanji?level=jft')}
                       className={dropdownItemClass(activeKanjiLevel === 'jft')}
                     >
                       JFT
@@ -800,7 +788,7 @@ function AppContent() {
             {role === 'admin' && (
               <NavLink
                 to="/admin"
-                onClick={closeDropdowns}
+                onClick={(e) => handleGuardedNavClick(e, '/admin')}
                 title="Admin"
                 aria-label="Admin"
                 className={({ isActive }) =>
@@ -820,7 +808,7 @@ function AppContent() {
             {user && role !== 'admin' && (
               <NavLink
                 to="/dashboard"
-                onClick={closeDropdowns}
+                onClick={(e) => handleGuardedNavClick(e, '/dashboard')}
                 title="Progres"
                 aria-label="Progres"
                 className={({ isActive }) =>
@@ -944,7 +932,7 @@ function AppContent() {
                   <li>
                     <NavLink
                       to="/profile"
-                      onClick={closeDropdowns}
+                      onClick={(e) => handleGuardedNavClick(e, '/profile')}
                       className="py-2.5 rounded-xl font-medium"
                     >
                       Profil Saya
@@ -952,7 +940,7 @@ function AppContent() {
                   </li>
                   {role === 'admin' && (
                     <li>
-                      <NavLink to="/admin" onClick={closeDropdowns} className="justify-between text-amber-500 dark:text-amber-400 font-semibold py-2.5 rounded-xl">
+                      <NavLink to="/admin" onClick={(e) => handleGuardedNavClick(e, '/admin')} className="justify-between text-amber-500 dark:text-amber-400 font-semibold py-2.5 rounded-xl">
                         Dasbor Admin
                       </NavLink>
                     </li>
@@ -1047,358 +1035,6 @@ function AppContent() {
         </div>
       </header>
 
-      {/* Mobile Right Slide-Over Drawer (smooth open & close animation) */}
-      <div
-        aria-hidden={!mobileOpen}
-        className={`fixed inset-0 z-[100] sm:hidden transition-[visibility] duration-300 ${
-          mobileOpen ? 'pointer-events-auto visible' : 'pointer-events-none invisible'
-        }`}
-      >
-        <div
-          className={`fixed inset-0 bg-black/50 backdrop-blur-[1px] transition-opacity duration-300 ease-out ${
-            mobileOpen ? 'opacity-100' : 'opacity-0'
-          }`}
-          onClick={() => setMobileOpen(false)}
-        />
-        <aside
-          className={`fixed top-0 right-0 bottom-0 w-[85%] max-w-[440px] bg-bg border-l border-line flex flex-col overflow-y-auto shadow-2xl z-[101] transform transition-transform duration-300 ease-out ${
-            mobileOpen ? 'translate-x-0' : 'translate-x-full'
-          }`}
-        >
-            <div className="flex-1">
-              {/* Drawer Header */}
-              <div className="flex items-center justify-between px-5 py-3.5 border-b border-line">
-                <NavLink
-                  to="/"
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center no-underline"
-                >
-                  <Logo className="h-7 w-auto block" />
-                </NavLink>
-                <div className="flex items-center gap-2">
-                  {/* Mobile Drawer SFX Mute Toggle Button */}
-                  <button
-                    type="button"
-                    onClick={toggleSfx}
-                    title={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
-                    aria-label={sfxEnabled ? 'Matikan Efek Suara' : 'Aktifkan Efek Suara'}
-                    className="w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink flex items-center justify-center cursor-pointer transition-all"
-                  >
-                    {sfxEnabled ? (
-                      <svg className="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                      </svg>
-                    ) : (
-                      <svg className="w-4 h-4 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                        <line x1="23" y1="9" x2="17" y2="15" />
-                        <line x1="17" y1="9" x2="23" y2="15" />
-                      </svg>
-                    )}
-                  </button>
-
-                  {/* Mobile Drawer Theme Toggle Button */}
-                  <label
-                    className="swap swap-rotate w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink cursor-pointer transition-all"
-                    title={theme === 'dark' ? 'Ubah ke Mode Terang' : 'Ubah ke Mode Gelap'}
-                    aria-label="Ubah tema terang atau gelap"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={theme === 'dark'}
-                      onChange={toggleTheme}
-                    />
-                    {/* sun icon */}
-                    <svg
-                      className="swap-off h-4 w-4 fill-current"
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M5.64,17l-.71.71a1,1,0,0,0,0,1.41,1,1,0,0,0,1.41,0l.71-.71A1,1,0,0,0,5.64,17ZM5,12a1,1,0,0,0-1-1H3a1,1,0,0,0,0,2H4A1,1,0,0,0,5,12Zm7-7a1,1,0,0,0,1-1V3a1,1,0,0,0-2,0V4A1,1,0,0,0,12,5ZM5.64,7.05a1,1,0,0,0,.7.29,1,1,0,0,0,.71-.29,1,1,0,0,0,0-1.41l-.71-.71A1,1,0,0,0,4.93,6.34Zm12,.29a1,1,0,0,0,.7-.29l.71-.71a1,1,0,1,0-1.41-1.41L17,5.64a1,1,0,0,0,0,1.41A1,1,0,0,0,17.66,7.34ZM21,11H20a1,1,0,0,0,0,2h1a1,1,0,0,0,0-2Zm-9,8a1,1,0,0,0-1,1v1a1,1,0,0,0,2,0V20A1,1,0,0,0,12,19ZM18.36,17A1,1,0,0,0,17,18.36l.71.71a1,1,0,0,0,1.41,0,1,1,0,0,0,0-1.41ZM12,6.5A5.5,5.5,0,1,0,17.5,12,5.51,5.51,0,0,0,12,6.5Zm0,9A3.5,3.5,0,1,1,15.5,12,3.5,3.5,0,0,1,12,15.5Z" />
-                    </svg>
-                    {/* moon icon */}
-                    <svg
-                      className="swap-on h-4 w-4 fill-current"
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                    >
-                      <path d="M21.64,13a1,1,0,0,0-1.05-.14,8.05,8.05,0,0,1-3.37.73A8.15,8.15,0,0,1,9.08,5.49a8.59,8.59,0,0,1,.25-2A1,1,0,0,0,8,2.36,10.14,10.14,0,1,0,22,14.05,1,1,0,0,0,21.64,13Zm-9.5,6.69A8.14,8.14,0,0,1,7.08,5.22v.27A10.15,10.15,0,0,0,17.22,15.63a9.79,9.79,0,0,0,2.1-.22A8.11,8.11,0,0,1,12.14,19.73Z" />
-                    </svg>
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={() => setMobileOpen(false)}
-                    aria-label="Tutup Menu"
-                    className="w-9 h-9 rounded-lg bg-transparent border border-transparent active:bg-pill active:border-line active:scale-95 text-ink flex items-center justify-center cursor-pointer transition-all"
-                  >
-                    <svg
-                      className="fill-current w-4 h-4"
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 512 512"
-                    >
-                      <polygon points="400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49" />
-                    </svg>
-                  </button>
-                </div>
-              </div>
-
-              {/* Drawer Accordion Links */}
-              <div className="px-5">
-                {/* Beranda Section */}
-                <div className="border-b border-line py-2.5">
-                  <NavLink
-                    to="/"
-                    end
-                    onClick={() => setMobileOpen(false)}
-                    className={({ isActive }) =>
-                      `block py-1.5 text-[15px] font-semibold no-underline ${
-                        isActive ? 'text-accent' : 'text-ink hover:text-accent'
-                      }`
-                    }
-                  >
-                    Beranda
-                  </NavLink>
-                </div>
-
-                {/* Hiragana Section */}
-                {showHiraganaMenu && (
-                <div className="border-b border-line py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenHira(!openHira)}
-                    className={`w-full flex items-center justify-between py-1.5 bg-transparent border-0 text-left text-[15px] font-semibold cursor-pointer ${
-                      isHiragana ? 'text-accent' : 'text-ink'
-                    }`}
-                  >
-                    <span>Hiragana</span>
-                    <svg
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${openHira ? 'rotate-180' : ''}`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  <div
-                    className={`grid transition-all duration-200 ease-out ${
-                      openHira ? 'grid-rows-[1fr] opacity-100 mt-0.5' : 'grid-rows-[0fr] opacity-0'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <NavLink
-                        to="/hiragana/flashcard"
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `block py-2.5 text-sm no-underline border-b border-line/70 ${
-                            isActive ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                          }`
-                        }
-                      >
-                        Flashcard Hiragana
-                      </NavLink>
-                      <NavLink
-                        to="/hiragana/word"
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `block py-2.5 text-sm no-underline ${
-                            isActive ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                          }`
-                        }
-                      >
-                        Kata Hiragana
-                      </NavLink>
-                    </div>
-                  </div>
-                </div>
-                )}
-
-                {/* Katakana Section */}
-                {showKatakanaMenu && (
-                <div className="border-b border-line py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenKata(!openKata)}
-                    className={`w-full flex items-center justify-between py-1.5 bg-transparent border-0 text-left text-[15px] font-semibold cursor-pointer ${
-                      isKatakana ? 'text-accent' : 'text-ink'
-                    }`}
-                  >
-                    <span>Katakana</span>
-                    <svg
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${openKata ? 'rotate-180' : ''}`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  <div
-                    className={`grid transition-all duration-200 ease-out ${
-                      openKata ? 'grid-rows-[1fr] opacity-100 mt-0.5' : 'grid-rows-[0fr] opacity-0'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <NavLink
-                        to="/katakana/flashcard"
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `block py-2.5 text-sm no-underline border-b border-line/70 ${
-                            isActive ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                          }`
-                        }
-                      >
-                        Flashcard Katakana
-                      </NavLink>
-                      <NavLink
-                        to="/katakana/word"
-                        onClick={() => setMobileOpen(false)}
-                        className={({ isActive }) =>
-                          `block py-2.5 text-sm no-underline ${
-                            isActive ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                          }`
-                        }
-                      >
-                        Kata Katakana
-                      </NavLink>
-                    </div>
-                  </div>
-                </div>
-                )}
-
-                {/* Kosakata Section */}
-                {showVocabMenu && (
-                <div className="border-b border-line py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenVocab(!openVocab)}
-                    className={`w-full flex items-center justify-between py-1.5 bg-transparent border-0 text-left text-[15px] font-semibold cursor-pointer ${
-                      isVocab ? 'text-accent' : 'text-ink'
-                    }`}
-                  >
-                    <span>Kosakata</span>
-                    <svg
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${openVocab ? 'rotate-180' : ''}`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  <div
-                    className={`grid transition-all duration-200 ease-out ${
-                      openVocab ? 'grid-rows-[1fr] opacity-100 mt-0.5' : 'grid-rows-[0fr] opacity-0'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <Link
-                        to="/vocab?level=n5"
-                        onClick={() => setMobileOpen(false)}
-                        className={`block py-2.5 text-sm no-underline border-b border-line/70 ${
-                          activeVocabLevel === 'n5' ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        N5
-                      </Link>
-                      <Link
-                        to="/vocab?level=n4"
-                        onClick={() => setMobileOpen(false)}
-                        className={`block py-2.5 text-sm no-underline ${
-                          activeVocabLevel === 'n4' ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        N4
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-                )}
-
-                {/* Kanji Section */}
-                {showKanjiMenu && (
-                <div className="border-b border-line py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setOpenKanji(!openKanji)}
-                    className={`w-full flex items-center justify-between py-1.5 bg-transparent border-0 text-left text-[15px] font-semibold cursor-pointer ${
-                      isKanji ? 'text-accent' : 'text-ink'
-                    }`}
-                  >
-                    <span>Kanji</span>
-                    <svg
-                      className={`w-3.5 h-3.5 transition-transform duration-200 ${openKanji ? 'rotate-180' : ''}`}
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  <div
-                    className={`grid transition-all duration-200 ease-out ${
-                      openKanji ? 'grid-rows-[1fr] opacity-100 mt-0.5' : 'grid-rows-[0fr] opacity-0'
-                    }`}
-                  >
-                    <div className="overflow-hidden">
-                      <Link
-                        to="/kanji?level=n5"
-                        onClick={() => setMobileOpen(false)}
-                        className={`block py-2.5 text-sm no-underline border-b border-line/70 ${
-                          activeKanjiLevel === 'n5' ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        JLPT N5
-                      </Link>
-                      <Link
-                        to="/kanji?level=n4"
-                        onClick={() => setMobileOpen(false)}
-                        className={`block py-2.5 text-sm no-underline border-b border-line/70 ${
-                          activeKanjiLevel === 'n4' ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        JLPT N4
-                      </Link>
-                      <Link
-                        to="/kanji?level=jft"
-                        onClick={() => setMobileOpen(false)}
-                        className={`block py-2.5 text-sm no-underline ${
-                          activeKanjiLevel === 'jft' ? 'text-accent font-semibold' : 'text-muted hover:text-ink'
-                        }`}
-                      >
-                        JFT
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-                )}
-
-                {/* Info & Panduan Section */}
-                <div className="py-2.5">
-                  <Link
-                    to="/?guide=1"
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex items-center justify-between py-1.5 text-[15px] font-semibold no-underline ${
-                      location.pathname === '/' && location.search.includes('guide=1')
-                        ? 'text-accent'
-                        : 'text-ink hover:text-accent'
-                    }`}
-                  >
-                    <span>Info &amp; Panduan</span>
-                    <svg className="w-4 h-4 text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <circle cx="12" cy="12" r="10" />
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-                      <line x1="12" y1="17" x2="12.01" y2="17" />
-                    </svg>
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </aside>
-      </div>
       </>
       )}
 
@@ -1407,10 +1043,12 @@ function AppContent() {
           isAdmin
             ? 'relative z-10 w-full max-w-full m-0 min-h-screen'
             : isPractice
-              ? 'relative z-10 w-full max-w-full m-0 flex flex-col px-4 pt-3 pb-2 md:px-16 md:pt-5 md:pb-8 xl:px-[120px] xl:pt-6 xl:pb-10'
+              ? 'relative z-10 w-full max-w-full m-0 flex flex-col px-4 pt-3 pb-20 sm:pb-2 md:px-16 md:pt-5 md:pb-8 xl:px-[120px] xl:pt-6 xl:pb-10'
               : isDashboard
-                ? 'relative z-10 w-full max-w-full m-0 px-5 pt-4 pb-3 md:px-16 md:pt-5 md:pb-5 xl:px-[120px] xl:pt-6 xl:pb-6'
-                : 'relative z-10 w-full max-w-full m-0 px-5 pt-4 pb-10 md:px-16 md:pt-5 md:pb-12 xl:px-[120px] xl:pt-6 xl:pb-14'
+                ? 'relative z-10 w-full max-w-full m-0 px-5 pt-4 pb-20 sm:pb-3 md:px-16 md:pt-5 md:pb-5 xl:px-[120px] xl:pt-6 xl:pb-6'
+                : `relative z-10 w-full max-w-full m-0 px-5 pt-4 ${
+                    shouldHideMobileDock(location.pathname) ? 'pb-10' : 'pb-20 sm:pb-10'
+                  } md:px-16 md:pt-5 md:pb-12 xl:px-[120px] xl:pt-6 xl:pb-14`
         }
       >
         <InstallPrompt />
@@ -1442,11 +1080,21 @@ function AppContent() {
             <Route path="users/:id" element={<AdminUserDetail />} />
             <Route path="vocab" element={<AdminVocab />} />
             <Route path="kanji" element={<AdminKanji />} />
+            <Route path="settings" element={<AdminSettings />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </motion.div>
       </main>
+
+      <MobileDock
+        pathname={location.pathname}
+        showKana={showHiraganaMenu || showKatakanaMenu}
+        kanaTarget={showHiraganaMenu ? '/hiragana/flashcard' : '/katakana/flashcard'}
+        showVocab={showVocabMenu}
+        showKanji={showKanjiMenu}
+        showDashboard={Boolean(user && role !== 'admin')}
+      />
 
       <ToastContainer />
 

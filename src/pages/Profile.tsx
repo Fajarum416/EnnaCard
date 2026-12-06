@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { resizeImageToAvatarDataUrl } from '../lib/avatar'
+import { ImageCropModal } from '../components/ImageCropModal'
 import {
   ALL_LEARNING_MODULES,
   formatLearningLevel,
@@ -35,6 +35,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
   const [draftTeacher, setDraftTeacher] = useState('')
   const [draftLevel, setDraftLevel] = useState<LearningLevel>('beginner')
   const [draftModules, setDraftModules] = useState<LearningModule[]>(ALL_LEARNING_MODULES)
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -112,7 +113,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
     setPrefModalOpen(false)
   }
 
-  const handleAvatarFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
@@ -120,12 +121,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
       showToast('Ukuran gambar maksimal 5 MB.', 'error')
       return
     }
-    try {
-      const dataUrl = await resizeImageToAvatarDataUrl(file, 192)
-      setDraftAvatar(dataUrl)
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Gagal memproses gambar.', 'error')
-    }
+    setPendingAvatarFile(file)
   }
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -278,9 +274,15 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
           <button
             type="button"
             onClick={openPrefEditor}
-            className="btn btn-xs sm:btn-sm bg-pill hover:bg-pill-on border border-line text-ink rounded-full px-3"
+            aria-label="Atur Preferensi Belajar"
+            title="Atur Preferensi Belajar"
+            className="w-8 h-8 rounded-xl bg-pill/80 hover:bg-pill border border-line text-ink flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
-            Atur Preferensi
+            <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="5" r="1.75" />
+              <circle cx="12" cy="12" r="1.75" />
+              <circle cx="12" cy="19" r="1.75" />
+            </svg>
           </button>
         </div>
         <dl className="m-0 divide-y divide-line text-xs sm:text-sm">
@@ -553,6 +555,19 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
           <button>close</button>
         </form>
       </dialog>
+
+      <ImageCropModal
+        file={pendingAvatarFile}
+        title="Atur Foto Profil"
+        cropShape="round"
+        outputSize={256}
+        allowPassthrough={false}
+        onCancel={() => setPendingAvatarFile(null)}
+        onConfirm={(res) => {
+          setDraftAvatar(res.dataUrl)
+          setPendingAvatarFile(null)
+        }}
+      />
     </motion.div>
   )
 }

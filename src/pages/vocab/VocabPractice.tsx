@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { useNowTick } from '../../hooks/useNowTick'
 import { SlidingTabs } from '../../components/Segmented'
 import { type VocabWord } from '../../data/vocab'
 import { isGuestChapterUnlocked } from '../../lib/learningPreferences'
@@ -15,6 +16,9 @@ import { getNextDueInfo } from '../../lib/fsrsReminder'
 import { advanceFlashcardQueue, buildDueFlashcardQueue, countLearnedDueItems } from '../../lib/fsrsQueue'
 import { bumpRating, bumpScorePair, createEmptyRatings, type SessionDetails } from '../../lib/sessionDetails'
 import { getMasteryLabel, sortDeckBySRS, type ReviewRating } from '../../lib/srs'
+import { setQuizLeaveGuard } from '../../lib/quizNavigationGuard'
+import { pickQuizSticker } from '../../lib/stickers'
+import { useStickerStore } from '../../store/useStickerStore'
 import { FsrsRatingBar } from '../../components/FsrsRatingBar'
 import { FlashcardSessionComplete } from '../../components/FlashcardSessionComplete'
 import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
@@ -70,7 +74,8 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   const [isQuizComplete, setIsQuizComplete] = useState(false)
   const [quizMistakes, setQuizMistakes] = useState<VocabWord[]>([])
   const [usageModalOpen, setUsageModalOpen] = useState(false)
-  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'flashcard-due' | 'back' | null>(null)
+  const [pendingNavTarget, setPendingNavTarget] = useState<string | null>(null)
+  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'flashcard-due' | 'back' | 'navigate' | null>(null)
   const [sessionCorrect, setSessionCorrect] = useState(0)
   const [sessionIncorrect, setSessionIncorrect] = useState(0)
   const [cardAnimTick, setCardAnimTick] = useState(0)
@@ -154,6 +159,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   const { showRomajiFront, getWordStat } = useVocabStore()
   const vocabStats = useVocabStore((s) => s.stats)
+  const stickerRules = useStickerStore((s) => s.rules)
 
   const initFlashcardQueue = useCallback((freePractice: boolean, onlyLearnedDue: boolean = false) => {
     if (!chapterData) return
@@ -217,9 +223,10 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   const currentWord: VocabWord | undefined = words[currentIndex]
   const totalCards = words.length
   const currentStat = currentWord ? getWordStat(currentWord.id) : undefined
+  const nowTick = useNowTick(isQuizComplete || isFlashcardComplete, 15_000)
   const nextDueInfo = useMemo(
-    () => (chapterData ? getNextDueInfo(chapterData.words, vocabStats) : null),
-    [chapterData, vocabStats],
+    () => (chapterData ? getNextDueInfo(chapterData.words, vocabStats, nowTick) : null),
+    [chapterData, vocabStats, nowTick],
   )
   const dueLearnedCount = useMemo(
     () => (chapterData ? countLearnedDueItems(chapterData.words, vocabStats) : 0),
@@ -252,6 +259,16 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   // Session accuracy
   const totalReviewed = sessionCorrect + sessionIncorrect
   const accuracy = totalReviewed > 0 ? Math.round((sessionCorrect / totalReviewed) * 100) : 0
+  const [failedStickerUrl, setFailedStickerUrl] = useState<string | null>(null)
+  const rawQuizStickerUrl = useMemo(() => {
+    if (!isQuizComplete || practiceMode !== 'quiz') return null
+    return pickQuizSticker(stickerRules, {
+      correct: sessionCorrect,
+      wrong: sessionIncorrect,
+      accuracy,
+    })
+  }, [isQuizComplete, practiceMode, stickerRules, sessionCorrect, sessionIncorrect, accuracy])
+  const quizStickerUrl = rawQuizStickerUrl && rawQuizStickerUrl !== failedStickerUrl ? rawQuizStickerUrl : null
   const quizInProgress = practiceMode === 'quiz' && !isQuizComplete && totalReviewed > 0
 
   const handleNext = useCallback(() => {
@@ -333,15 +350,33 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   const handleConfirmExit = () => {
     const action = confirmExitAction
+    const target = pendingNavTarget
     setConfirmExitAction(null)
+    setPendingNavTarget(null)
     if (action === 'flashcard') {
       applyModeChange('flashcard')
     } else if (action === 'flashcard-due') {
       applyModeChange('flashcard', true)
     } else if (action === 'back') {
       navigate(backUrl)
+    } else if (action === 'navigate' && target) {
+      navigate(target)
     }
   }
+
+  useEffect(() => {
+    if (!quizInProgress) {
+      setQuizLeaveGuard(null)
+      return
+    }
+    setQuizLeaveGuard((targetTo) => {
+      clearAutoAdvance()
+      setPendingNavTarget(targetTo)
+      setConfirmExitAction('navigate')
+      return true
+    })
+    return () => setQuizLeaveGuard(null)
+  }, [quizInProgress, clearAutoAdvance])
 
   const handleRestartQuiz = (onlyMistakes: boolean) => {
     if (!chapterData) return
@@ -652,6 +687,22 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
             </div>
           </div>
 
+          {quizStickerUrl && (
+            <motion.div
+              initial={{ scale: 0.75, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+              className="flex justify-center pt-1"
+            >
+              <img
+                src={quizStickerUrl}
+                alt="Stiker hasil Quiz"
+                onError={() => setFailedStickerUrl(quizStickerUrl)}
+                className="w-36 h-36 sm:w-44 sm:h-44 object-contain"
+              />
+            </motion.div>
+          )}
+
           {nextDueInfo && (
             <div className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">
               <span>
@@ -893,7 +944,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
                     </div>
                   )}
 
-                  {showRomajiFront && currentWord?.romaji && (
+                  {practiceMode === 'flashcard' && showRomajiFront && currentWord?.romaji && (
                     <div className="text-base sm:text-xl md:text-2xl font-medium text-muted tracking-wide break-words max-w-full">
                       {currentWord.romaji}
                     </div>

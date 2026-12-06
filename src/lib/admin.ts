@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import type { SessionDetails } from './sessionDetails'
 import { TOTAL_CARDS, percent, type ProgressRow } from './mastery'
 import type { LearningLevel, LearningModule } from './learningPreferences'
+import { createEmptyUserDueSummary, type UserDueSummary } from './adminDue'
 
 function isMissingProfileColumnError(message: string): boolean {
   const lower = message.toLowerCase()
@@ -47,20 +48,27 @@ export interface AdminUser {
   katakanaPct: number
   vocabMastered: number
   kanjiMastered: number
+  due: UserDueSummary
 }
+
+type AdminUserProfileBase = Omit<
+  AdminUser,
+  'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered' | 'due'
+>
 
 export async function fetchUsers(): Promise<AdminUser[]> {
   const c = client()
-  const [profilesInit, mastery, materialRpc] = await Promise.all([
+  const [profilesInit, mastery, materialRpc, dueRpc] = await Promise.all([
     c
       .from('profiles')
       .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
       .order('created_at', { ascending: false }),
     c.from('user_mastery').select('user_id, script, mastered'),
     c.rpc('admin_material_mastery'),
+    c.rpc('admin_due_summary'),
   ])
   let profiles = profilesInit as {
-    data: Array<Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered'>> | null
+    data: AdminUserProfileBase[] | null
     error: { message: string } | null
   }
   if (profiles.error && isMissingProfileColumnError(profiles.error.message)) {
@@ -102,12 +110,72 @@ export async function fetchUsers(): Promise<AdminUser[]> {
     }
   }
 
+  const dueMap = new Map<string, UserDueSummary>()
+  if (!dueRpc.error && Array.isArray(dueRpc.data)) {
+    for (const row of dueRpc.data as Array<{
+      user_id: string
+      kana_due: number
+      vocab_due: number
+      kanji_due: number
+      total_due: number
+      oldest_due_at: string | null
+      next_due_at: string | null
+    }>) {
+      dueMap.set(row.user_id, {
+        kanaDue: Number(row.kana_due) || 0,
+        vocabDue: Number(row.vocab_due) || 0,
+        kanjiDue: Number(row.kanji_due) || 0,
+        totalDue: Number(row.total_due) || 0,
+        oldestDueAt: row.oldest_due_at ?? null,
+        nextDueAt: row.next_due_at ?? null,
+      })
+    }
+  } else {
+    // Fallback kompatibilitas bila RPC admin_due_summary belum dimigrasikan di server
+    const nowMs = Date.now()
+    const [kanaDueRows, vocabDueRows, kanjiDueRows] = await Promise.all([
+      c.from('card_progress').select('user_id, due_at').not('due_at', 'is', null),
+      c.from('vocab_progress').select('user_id, due_at').not('due_at', 'is', null),
+      c.from('kanji_progress').select('user_id, due_at').not('due_at', 'is', null),
+    ])
+
+    const applyDueRows = (
+      rows: Array<{ user_id: string; due_at: string | null }> | null | undefined,
+      kind: 'kana' | 'vocab' | 'kanji',
+    ) => {
+      if (!rows) return
+      for (const r of rows) {
+        if (!r.due_at) continue
+        const dueMs = Date.parse(r.due_at)
+        if (!Number.isFinite(dueMs)) continue
+        const cur = dueMap.get(r.user_id) ?? createEmptyUserDueSummary()
+        if (dueMs <= nowMs) {
+          if (kind === 'kana') cur.kanaDue++
+          else if (kind === 'vocab') cur.vocabDue++
+          else cur.kanjiDue++
+          cur.totalDue++
+          if (!cur.oldestDueAt || dueMs < Date.parse(cur.oldestDueAt)) {
+            cur.oldestDueAt = r.due_at
+          }
+        } else if (!cur.nextDueAt || dueMs < Date.parse(cur.nextDueAt)) {
+          cur.nextDueAt = r.due_at
+        }
+        dueMap.set(r.user_id, cur)
+      }
+    }
+
+    if (!kanaDueRows.error) applyDueRows(kanaDueRows.data, 'kana')
+    if (!vocabDueRows.error) applyDueRows(vocabDueRows.data, 'vocab')
+    if (!kanjiDueRows.error) applyDueRows(kanjiDueRows.data, 'kanji')
+  }
+
   return profiles.data.map((p) => ({
-    ...(p as Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered'>),
+    ...p,
     hiraganaPct: percent(m.get(`${p.id}:hiragana`) ?? 0, TOTAL_CARDS),
     katakanaPct: percent(m.get(`${p.id}:katakana`) ?? 0, TOTAL_CARDS),
     vocabMastered: vocabCounts.get(p.id) ?? 0,
     kanjiMastered: kanjiCounts.get(p.id) ?? 0,
+    due: dueMap.get(p.id) ?? createEmptyUserDueSummary(),
   }))
 }
 
@@ -134,7 +202,7 @@ export interface MaterialSessionRow {
 }
 
 export interface UserDetail {
-  profile: Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered'>
+  profile: Omit<AdminUser, 'hiraganaPct' | 'katakanaPct' | 'vocabMastered' | 'kanjiMastered' | 'due'>
   progress: Map<string, ProgressRow>
   sessions: SessionRow[]
   vocabProgress: Map<string, ProgressRow>
@@ -145,17 +213,17 @@ export interface UserDetail {
 
 export async function fetchUserDetail(id: string): Promise<UserDetail> {
   const c = client()
-  const [pInit, prog, ses, vp, vs, kp, ks] = await Promise.all([
+  const [pInit, progInit, ses, vpInit, vs, kpInit, ks] = await Promise.all([
     c
       .from('profiles')
       .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
       .eq('id', id)
       .maybeSingle(),
-    c.from('card_progress').select('kana_id, ok, no, box').eq('user_id', id),
+    c.from('card_progress').select('kana_id, ok, no, box, due_at').eq('user_id', id),
     c.from('study_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(500),
-    c.from('vocab_progress').select('word_id, ok, no, box').eq('user_id', id),
+    c.from('vocab_progress').select('word_id, ok, no, box, due_at').eq('user_id', id),
     c.from('vocab_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
-    c.from('kanji_progress').select('kanji_id, ok, no, box').eq('user_id', id),
+    c.from('kanji_progress').select('kanji_id, ok, no, box, due_at').eq('user_id', id),
     c.from('kanji_sessions').select('*').eq('user_id', id).order('started_at', { ascending: false }).limit(200),
   ])
   let p = pInit as { data: UserDetail['profile'] | null; error: { message: string } | null }
@@ -169,20 +237,50 @@ export async function fetchUserDetail(id: string): Promise<UserDetail> {
   }
   if (p.error) throw new Error(p.error.message)
   if (!p.data) throw new Error('Pengguna tidak ditemukan')
+
+  let prog = progInit as {
+    data: Array<{ kana_id: string; ok: number; no: number; box: number; due_at?: string | null }> | null
+    error: { message: string } | null
+  }
+  if (prog.error && isMissingProfileColumnError(prog.error.message)) {
+    prog = (await c.from('card_progress').select('kana_id, ok, no, box').eq('user_id', id)) as typeof prog
+  }
   if (prog.error) throw new Error(prog.error.message)
   if (ses.error) throw new Error(ses.error.message)
 
+  let vp = vpInit as {
+    data: Array<{ word_id: string; ok: number; no: number; box: number; due_at?: string | null }> | null
+    error: { message: string } | null
+  }
+  if (vp.error && isMissingProfileColumnError(vp.error.message)) {
+    vp = (await c.from('vocab_progress').select('word_id, ok, no, box').eq('user_id', id)) as typeof vp
+  }
+
+  let kp = kpInit as {
+    data: Array<{ kanji_id: string; ok: number; no: number; box: number; due_at?: string | null }> | null
+    error: { message: string } | null
+  }
+  if (kp.error && isMissingProfileColumnError(kp.error.message)) {
+    kp = (await c.from('kanji_progress').select('kanji_id, ok, no, box').eq('user_id', id)) as typeof kp
+  }
+
   const progress = new Map<string, ProgressRow>()
-  for (const r of prog.data) progress.set(r.kana_id, { ok: r.ok, no: r.no, box: r.box })
+  for (const r of prog.data ?? []) {
+    progress.set(r.kana_id, { ok: r.ok, no: r.no, box: r.box, dueAt: r.due_at ?? null })
+  }
 
   const vocabProgress = new Map<string, ProgressRow>()
   if (!vp.error && vp.data) {
-    for (const r of vp.data) vocabProgress.set(r.word_id, { ok: r.ok, no: r.no, box: r.box })
+    for (const r of vp.data) {
+      vocabProgress.set(r.word_id, { ok: r.ok, no: r.no, box: r.box, dueAt: r.due_at ?? null })
+    }
   }
 
   const kanjiProgress = new Map<string, ProgressRow>()
   if (!kp.error && kp.data) {
-    for (const r of kp.data) kanjiProgress.set(r.kanji_id, { ok: r.ok, no: r.no, box: r.box })
+    for (const r of kp.data) {
+      kanjiProgress.set(r.kanji_id, { ok: r.ok, no: r.no, box: r.box, dueAt: r.due_at ?? null })
+    }
   }
 
   return {
