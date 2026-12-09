@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
+import {
+  captureDragGrabOffset,
+  findBestDropTarget,
+  projectDraggedRect,
+  resolveViewportPoint,
+  type DragGrabOffset,
+  type DropCandidate,
+  type Point2D,
+} from '../../lib/dragHitTest'
 import type { KanjiCompoundQuestion, KanjiTileOption } from '../../lib/kanjiQuiz'
 import { CachedImage } from '../CachedImage'
 import {
@@ -32,6 +41,9 @@ export function KanjiCompoundStage({
   const [imgFailed, setImgFailed] = useState(false)
 
   const slotRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const tileRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const activeGrabRef = useRef<DragGrabOffset | null>(null)
+  const lastDragEndAtRef = useRef<number>(0)
   const autoTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -39,6 +51,7 @@ export function KanjiCompoundStage({
     setCheckState('idle')
     setHoveredSlotIdx(null)
     setImgFailed(false)
+    activeGrabRef.current = null
     return () => {
       if (autoTimerRef.current !== null) {
         window.clearTimeout(autoTimerRef.current)
@@ -79,21 +92,22 @@ export function KanjiCompoundStage({
     }
   }
 
-  const findHitSlotIndex = (clientX: number, clientY: number): number | null => {
+  const resolveHitSlotIndex = (
+    event: MouseEvent | TouchEvent | PointerEvent,
+    pagePoint: Point2D,
+  ): number | null => {
+    const candidates: DropCandidate<number>[] = []
     for (let i = 0; i < slotCount; i++) {
       const el = slotRefs.current[i]
       if (!el) continue
-      const rect = el.getBoundingClientRect()
-      if (
-        clientX >= rect.left - 10 &&
-        clientX <= rect.right + 10 &&
-        clientY >= rect.top - 10 &&
-        clientY <= rect.bottom + 10
-      ) {
-        return i
-      }
+      candidates.push({
+        key: i,
+        rect: el.getBoundingClientRect(),
+      })
     }
-    return null
+    const viewportPointer = resolveViewportPoint(event, pagePoint)
+    const draggedRect = projectDraggedRect(viewportPointer, activeGrabRef.current)
+    return findBestDropTarget(candidates, viewportPointer, draggedRect)
   }
 
   const placeTileInSlot = (tile: KanjiTileOption, targetSlotIdx?: number) => {
@@ -249,6 +263,9 @@ export function KanjiCompoundStage({
               {availableTiles.map((tile) => (
                 <motion.button
                   key={tile.id}
+                  ref={(el) => {
+                    tileRefs.current[tile.id] = el
+                  }}
                   layoutId={tile.id}
                   type="button"
                   disabled={checkState !== 'idle'}
@@ -259,22 +276,32 @@ export function KanjiCompoundStage({
                   whileDrag={{ scale: 1.12, zIndex: 40, boxShadow: '0 10px 22px rgba(0,0,0,0.18)' }}
                   whileTap={{ scale: 0.94 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onDragStart={() => {
+                  onDragStart={(event, info) => {
+                    activeGrabRef.current = captureDragGrabOffset(
+                      tileRefs.current[tile.id],
+                      event,
+                      info.point,
+                    )
                     playTapSound()
                     triggerHaptic('tap')
                   }}
-                  onDrag={(_e, info) => {
-                    setHoveredSlotIdx(findHitSlotIndex(info.point.x, info.point.y))
+                  onDrag={(event, info) => {
+                    setHoveredSlotIdx(resolveHitSlotIndex(event, info.point))
                   }}
-                  onDragEnd={(_e, info) => {
-                    const hitIdx = findHitSlotIndex(info.point.x, info.point.y)
+                  onDragEnd={(event, info) => {
+                    lastDragEndAtRef.current = Date.now()
+                    const hitIdx = resolveHitSlotIndex(event, info.point)
+                    activeGrabRef.current = null
                     setHoveredSlotIdx(null)
                     if (hitIdx !== null) {
                       placeTileInSlot(tile, hitIdx)
                     }
                   }}
-                  onClick={() => placeTileInSlot(tile)}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-pill hover:bg-pill-on border-2 border-line hover:border-accent/60 text-ink text-2xl sm:text-3xl font-medium font-japanese flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shadow-xs"
+                  onClick={() => {
+                    if (Date.now() - lastDragEndAtRef.current < 150) return
+                    placeTileInSlot(tile)
+                  }}
+                  className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-pill hover:bg-pill-on border-2 border-line hover:border-accent/60 text-ink text-2xl sm:text-3xl font-medium font-japanese flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shadow-xs"
                 >
                   {tile.char}
                 </motion.button>

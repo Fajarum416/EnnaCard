@@ -901,79 +901,93 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
         </div>
 
         {/* 3D Flipping Text Only (Flip stays false in quiz mode) */}
-        <div className="[perspective:1000px] w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden py-2">
+        <div className="flip-3d-scene w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden py-2">
           <div
-            className={`grid [grid-template-areas:'stack'] place-items-center w-full max-h-full transition-transform duration-500 [transform-style:preserve-3d] ${
-              practiceMode === 'flashcard' && isFlipped ? '[transform:rotateY(180deg)]' : ''
+            className={`grid [grid-template-areas:'stack'] place-items-center w-full h-full max-h-full transition-transform duration-500 flip-3d-inner ${
+              practiceMode === 'flashcard' && isFlipped ? 'is-flipped' : ''
             }`}
           >
             {/* Sisi Depan */}
-            <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2">
-              {practiceMode === 'quiz' && quizDirection === 'id_to_jp' ? (
-                <div
-                  className={`${getVocabMeaningSize(currentWord?.meaning)} font-black text-accent font-meaning leading-snug break-words max-w-2xl`}
-                >
-                  {currentWord?.meaning}
-                </div>
-              ) : practiceMode === 'quiz' && quizDirection === 'kanji_to_kana' && currentWord?.kanji ? (
-                <div
-                  className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
-                >
-                  {currentWord.kanji}
-                </div>
-              ) : (
-                <>
-                  {currentWord?.kanji ? (
-                    <>
+            <div
+              aria-hidden={practiceMode === 'flashcard' && isFlipped}
+              className={`[grid-area:stack] flip-3d-face w-full max-h-full flex items-center justify-center ${
+                practiceMode === 'flashcard' && isFlipped ? 'flip-3d-face-hidden' : ''
+              }`}
+            >
+              <div className="flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2">
+                {practiceMode === 'quiz' && quizDirection === 'id_to_jp' ? (
+                  <div
+                    className={`${getVocabMeaningSize(currentWord?.meaning)} font-black text-accent font-meaning leading-snug break-words max-w-2xl`}
+                  >
+                    {currentWord?.meaning}
+                  </div>
+                ) : practiceMode === 'quiz' && quizDirection === 'kanji_to_kana' && currentWord?.kanji ? (
+                  <div
+                    className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
+                  >
+                    {currentWord.kanji}
+                  </div>
+                ) : (
+                  <>
+                    {currentWord?.kanji ? (
+                      <>
+                        <div
+                          className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
+                        >
+                          {currentWord.kanji}
+                        </div>
+                        <div
+                          className={`${getVocabSubSize(currentWord.kana)} font-bold text-accent font-japanese leading-snug break-words max-w-full`}
+                        >
+                          {currentWord.kana}
+                        </div>
+                      </>
+                    ) : (
                       <div
-                        className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
+                        className={`${getVocabPrimarySize(currentWord?.kana)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
                       >
-                        {currentWord.kanji}
+                        {currentWord?.kana}
                       </div>
-                      <div
-                        className={`${getVocabSubSize(currentWord.kana)} font-bold text-accent font-japanese leading-snug break-words max-w-full`}
-                      >
-                        {currentWord.kana}
-                      </div>
-                    </>
-                  ) : (
-                    <div
-                      className={`${getVocabPrimarySize(currentWord?.kana)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
-                    >
-                      {currentWord?.kana}
-                    </div>
-                  )}
+                    )}
 
-                  {practiceMode === 'flashcard' && showRomajiFront && currentWord?.romaji && (
-                    <div className="text-base sm:text-xl md:text-2xl font-medium text-muted tracking-wide break-words max-w-full">
-                      {currentWord.romaji}
-                    </div>
-                  )}
-                </>
-              )}
+                    {practiceMode === 'flashcard' && showRomajiFront && currentWord?.romaji && (
+                      <div className="text-base sm:text-xl md:text-2xl font-medium text-muted tracking-wide break-words max-w-full">
+                        {currentWord.romaji}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
 
             {/* Sisi Belakang (Arti Kosakata) */}
-            <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2 sm:px-6">
-              <div
-                className={`${getVocabBackPrimarySize(currentWord?.kanji || currentWord?.kana)} font-black text-ink font-japanese leading-tight break-words max-w-full`}
-              >
-                {currentWord?.kanji || currentWord?.kana}
-              </div>
-              <div
-                className={`${getVocabSubSize(`${currentWord?.kana ?? ''}${currentWord?.romaji ? ` • ${currentWord.romaji}` : ''}`)} font-medium text-muted leading-snug break-words max-w-full`}
-              >
-                {currentWord?.kana}
-                {currentWord?.romaji && (
-                  <> • <span className="italic">{currentWord.romaji}</span></>
-                )}
-              </div>
-
-              <div className="pt-2.5 sm:pt-3 border-t border-line/60 w-full max-w-3xl">
+            <div
+              aria-hidden={!(practiceMode === 'flashcard' && isFlipped)}
+              className={`[grid-area:stack] flip-3d-face-back w-full max-h-full flex items-center justify-center ${
+                !(practiceMode === 'flashcard' && isFlipped) ? 'flip-3d-face-hidden' : ''
+              }`}
+            >
+              <div className="flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2 sm:px-6">
                 <div
-                  className={`${getVocabMeaningSize(currentWord?.meaning)} font-extrabold text-accent font-meaning break-words leading-snug`}
+                  className={`${getVocabBackPrimarySize(currentWord?.kanji || currentWord?.kana)} font-black text-ink font-japanese leading-tight break-words max-w-full`}
                 >
-                  {currentWord?.meaning}
+                  {currentWord?.kanji || currentWord?.kana}
+                </div>
+                <div
+                  className={`${getVocabSubSize(`${currentWord?.kana ?? ''}${currentWord?.romaji ? ` • ${currentWord.romaji}` : ''}`)} font-medium text-muted leading-snug break-words max-w-full`}
+                >
+                  {currentWord?.kana}
+                  {currentWord?.romaji && (
+                    <> • <span className="italic">{currentWord.romaji}</span></>
+                  )}
+                </div>
+
+                <div className="pt-2.5 sm:pt-3 border-t border-line/60 w-full max-w-3xl">
+                  <div
+                    className={`${getVocabMeaningSize(currentWord?.meaning)} font-extrabold text-accent font-meaning break-words leading-snug`}
+                  >
+                    {currentWord?.meaning}
+                  </div>
                 </div>
               </div>
             </div>

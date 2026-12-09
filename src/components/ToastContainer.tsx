@@ -63,6 +63,7 @@ export function ToastContainer() {
       <AnimatePresence initial={false}>
         {toasts.map((t) => {
           const style = TYPE_STYLES[t.type]
+          const actions = t.actions?.length ? t.actions : t.action ? [t.action] : []
           return (
             <motion.div
               key={t.id}
@@ -72,45 +73,51 @@ export function ToastContainer() {
               exit={{ opacity: 0, y: -14, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 360, damping: 28 }}
               role="alert"
-              className={`pointer-events-auto bg-panel border sm:border-2 ${style.border} rounded-xl sm:rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2.5 shadow-lg sm:shadow-xl flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3`}
+              className={`pointer-events-auto bg-panel border sm:border-2 ${style.border} rounded-xl sm:rounded-2xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 shadow-lg sm:shadow-xl flex flex-col gap-2`}
             >
-              <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${style.iconBg} ${style.iconColor} flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 sm:[&>svg]:w-5 sm:[&>svg]:h-5`}>
-                {style.icon}
-              </div>
+              <div className="flex items-start gap-2 sm:gap-3">
+                <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl ${style.iconBg} ${style.iconColor} flex items-center justify-center shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5 sm:[&>svg]:w-5 sm:[&>svg]:h-5`}>
+                  {style.icon}
+                </div>
 
-              <div className="flex-1 min-w-0 text-[11px] sm:text-sm leading-tight sm:leading-snug">
-                <span className="font-bold text-ink">{t.title ?? style.defaultTitle}</span>
-                <span className="text-muted"> — {t.message}</span>
-              </div>
+                <div className="flex-1 min-w-0 text-[11px] sm:text-sm leading-tight sm:leading-snug pt-0.5">
+                  <span className="font-bold text-ink">{t.title ?? style.defaultTitle}</span>
+                  <span className="text-muted"> — {t.message}</span>
+                </div>
 
-              {(t.actions?.length ? t.actions : t.action ? [t.action] : []).map((act) => (
                 <button
-                  key={act.to}
                   type="button"
-                  onClick={() => {
-                    dismiss(t.id)
-                    navigate(act.to)
-                  }}
-                  className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-accent hover:bg-accent/90 text-white font-semibold text-[11px] sm:text-xs whitespace-nowrap shrink-0 cursor-pointer border-0 transition-colors shadow-xs"
+                  onClick={() => dismiss(t.id)}
+                  aria-label="Tutup notifikasi"
+                  title="Tutup notifikasi"
+                  className="text-muted hover:text-ink p-1 rounded-md cursor-pointer bg-transparent border-0 shrink-0 transition-colors"
                 >
-                  <span>{act.label}</span>
-                  <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                  <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
                   </svg>
                 </button>
-              ))}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => dismiss(t.id)}
-                aria-label="Tutup notifikasi"
-                title="Tutup notifikasi"
-                className="text-muted hover:text-ink p-1 rounded-md cursor-pointer bg-transparent border-0 shrink-0 transition-colors"
-              >
-                <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                </svg>
-              </button>
+              {actions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 pl-8 sm:pl-11">
+                  {actions.map((act) => (
+                    <button
+                      key={act.to}
+                      type="button"
+                      onClick={() => {
+                        dismiss(t.id)
+                        navigate(act.to)
+                      }}
+                      className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-accent hover:bg-accent/90 text-white font-semibold text-[11px] sm:text-xs whitespace-nowrap shrink-0 cursor-pointer border-0 transition-colors shadow-xs"
+                    >
+                      <span>{act.label}</span>
+                      <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3" />
+                      </svg>
+                    </button>
+                  ))}
+                </div>
+              )}
             </motion.div>
           )
         })}
