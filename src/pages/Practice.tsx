@@ -336,7 +336,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
     <div className="flex flex-col justify-between p-0 w-full">
       <KanjiCorrectOverlay triggerKey={correctPulseKey} />
       <div className="flex flex-col items-center justify-center gap-2 sm:gap-3 py-10 sm:py-16 md:py-40 lg:py-52 text-center overflow-hidden">
-        <div className="[perspective:1000px] w-full flex justify-center">
+        <div className="flip-3d-scene w-full flex justify-center">
           <AnimatePresence mode="wait">
             <motion.div
               key={s.i}
@@ -344,24 +344,37 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: -24, scale: 0.96 }}
               transition={{ type: 'spring', stiffness: 340, damping: 28 }}
-              className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 [transform-style:preserve-3d] ${
-                s.rev ? '[transform:rotateY(180deg)]' : ''
-              }`}
             >
-              <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center">
-                <div className={`jp ${kanaSizeClass}`}>{card.front}</div>
-              </div>
-              <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center">
+              <div
+                className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 flip-3d-inner ${
+                  s.rev ? 'is-flipped' : ''
+                }`}
+              >
                 <div
-                  className={
-                    card.kind === 'word'
-                      ? 'font-medium text-[clamp(56px,9vh,105px)] text-accent leading-tight'
-                      : 'font-light text-[clamp(110px,16vh,190px)] text-accent leading-none'
-                  }
+                  aria-hidden={s.rev}
+                  className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center ${
+                    s.rev ? 'flip-3d-face-hidden' : ''
+                  }`}
                 >
-                  {card.ans}
+                  <div className={`jp ${kanaSizeClass}`}>{card.front}</div>
                 </div>
-                {card.note && <div className="text-muted text-base md:text-lg mt-2">{card.note}</div>}
+                <div
+                  aria-hidden={!s.rev}
+                  className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center ${
+                    !s.rev ? 'flip-3d-face-hidden' : ''
+                  }`}
+                >
+                  <div
+                    className={
+                      card.kind === 'word'
+                        ? 'font-medium text-[clamp(56px,9vh,105px)] text-accent leading-tight'
+                        : 'font-light text-[clamp(110px,16vh,190px)] text-accent leading-none'
+                    }
+                  >
+                    {card.ans}
+                  </div>
+                  {card.note && <div className="text-muted text-base md:text-lg mt-2">{card.note}</div>}
+                </div>
               </div>
             </motion.div>
           </AnimatePresence>

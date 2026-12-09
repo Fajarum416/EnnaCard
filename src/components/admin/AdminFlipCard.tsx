@@ -85,15 +85,20 @@ export function AdminFlipCard({
           }
         }}
         aria-pressed={selectable ? selected : flipped}
-        className={`relative w-full ${heightClass} text-left cursor-pointer select-none bg-transparent border-0 p-0 [perspective:1200px] focus:outline-none`}
+        className={`relative w-full ${heightClass} text-left cursor-pointer select-none bg-transparent border-0 p-0 flip-3d-scene-lg focus:outline-none`}
       >
         <div
-          className={`relative w-full h-full transition-transform duration-500 [transform-style:preserve-3d] ${
-            flipped ? '[transform:rotateY(180deg)]' : ''
+          className={`relative w-full h-full transition-transform duration-500 flip-3d-inner ${
+            flipped ? 'is-flipped' : ''
           }`}
         >
           {/* Front Face */}
-          <div className="absolute inset-0 [backface-visibility:hidden] p-3.5 flex flex-col justify-between bg-panel">
+          <div
+            aria-hidden={flipped}
+            className={`absolute inset-0 flip-3d-face p-3.5 flex flex-col justify-between bg-panel ${
+              flipped ? 'flip-3d-face-hidden' : ''
+            }`}
+          >
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center overflow-hidden">
               {front}
             </div>
@@ -123,7 +128,12 @@ export function AdminFlipCard({
           </div>
 
           {/* Back Face */}
-          <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] p-3.5 flex flex-col justify-between bg-bg/40">
+          <div
+            aria-hidden={!flipped}
+            className={`absolute inset-0 flip-3d-face-back p-3.5 flex flex-col justify-between bg-bg/40 ${
+              !flipped ? 'flip-3d-face-hidden' : ''
+            }`}
+          >
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center">
               {back}
             </div>

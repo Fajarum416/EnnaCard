@@ -838,21 +838,31 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
             </div>
 
             {/* 3D Flipping Content */}
-            <div className="[perspective:1000px] w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+            <div className="flip-3d-scene w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden">
               <div
-                className={`grid [grid-template-areas:'stack'] place-items-center w-full transition-transform duration-500 [transform-style:preserve-3d] ${
-                  practiceMode === 'flashcard' && isFlipped ? '[transform:rotateY(180deg)]' : ''
+                className={`grid [grid-template-areas:'stack'] place-items-center w-full transition-transform duration-500 flip-3d-inner ${
+                  practiceMode === 'flashcard' && isFlipped ? 'is-flipped' : ''
                 }`}
               >
                 {/* Sisi Depan (Huruf Kanji) */}
-                <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center w-full px-2">
+                <div
+                  aria-hidden={practiceMode === 'flashcard' && isFlipped}
+                  className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center w-full px-2 ${
+                    practiceMode === 'flashcard' && isFlipped ? 'flip-3d-face-hidden' : ''
+                  }`}
+                >
                   <div className="text-7xl sm:text-8xl md:text-9xl font-normal text-ink tracking-wide font-japanese leading-none">
                     {currentItem?.kanji}
                   </div>
                 </div>
 
                 {/* Sisi Belakang (Ilustrasi, Arti, Onyomi, Kunyomi & Contoh Singkat) */}
-                <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center space-y-2.5 sm:space-y-3 w-full px-2 sm:px-6">
+                <div
+                  aria-hidden={!(practiceMode === 'flashcard' && isFlipped)}
+                  className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center space-y-2.5 sm:space-y-3 w-full px-2 sm:px-6 ${
+                    !(practiceMode === 'flashcard' && isFlipped) ? 'flip-3d-face-hidden' : ''
+                  }`}
+                >
                   <div className={`flex flex-col ${currentItem?.image ? 'sm:flex-row' : ''} items-center justify-center gap-3 sm:gap-5 w-full max-w-2xl`}>
                     {currentItem?.image && (
                       <div className="shrink-0">

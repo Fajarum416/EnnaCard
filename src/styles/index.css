@@ -143,6 +143,160 @@ select,
   }
 }
 
+/* Utilitas 3D Flip Card lintas browser (termasuk iOS Safari lama & Android WebView) */
+.flip-3d-scene {
+  -webkit-perspective: 1000px;
+  perspective: 1000px;
+}
+
+.flip-3d-scene-lg {
+  -webkit-perspective: 1200px;
+  perspective: 1200px;
+}
+
+.flip-3d-inner {
+  -webkit-transform-style: preserve-3d;
+  transform-style: preserve-3d;
+  -webkit-transform: rotateY(0deg);
+  transform: rotateY(0deg);
+  will-change: transform;
+}
+
+.flip-3d-inner.is-flipped {
+  -webkit-transform: rotateY(180deg);
+  transform: rotateY(180deg);
+}
+
+.flip-3d-face {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-transform: rotateY(0deg) translateZ(0);
+  transform: rotateY(0deg) translateZ(0);
+  transition: opacity 120ms ease 110ms, visibility 0s linear 130ms;
+}
+
+.flip-3d-face-back {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  -webkit-transform: rotateY(180deg) translateZ(0);
+  transform: rotateY(180deg) translateZ(0);
+  transition: opacity 120ms ease 110ms, visibility 0s linear 130ms;
+}
+
+.flip-3d-face-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Fallback warna untuk browser lama sebelum iOS 15.4 yang belum mendukung oklch() */
+@supports not (color: oklch(50% 0.1 180)) {
+  :root,
+  [data-theme="light"] {
+    --color-primary: #422ad5;
+    --color-secondary: #f43098;
+    --color-accent: #00c7b5;
+    --color-success: #00c584;
+    --color-warning: #d97706;
+    --color-error: #e11d48;
+  }
+  [data-theme="dark"] {
+    --color-primary: #6366f1;
+    --color-secondary: #f472b6;
+    --color-accent: #00c7b5;
+    --color-success: #34d399;
+    --color-warning: #fbbf24;
+    --color-error: #fb7185;
+  }
+}
+
+/* Fallback transparansi untuk iOS Safari < 16.2 (misal iOS 15) yang belum mendukung color-mix() */
+@supports not (background-color: color-mix(in oklab, red, blue)) {
+  .badge-soft {
+    background-color: var(--pill) !important;
+    border-color: var(--line) !important;
+    color: var(--ink) !important;
+  }
+  .badge-soft.badge-primary {
+    background-color: rgba(66, 42, 213, 0.12) !important;
+    border-color: rgba(66, 42, 213, 0.28) !important;
+    color: #422ad5 !important;
+  }
+  [data-theme="dark"] .badge-soft.badge-primary {
+    background-color: rgba(129, 140, 248, 0.18) !important;
+    border-color: rgba(129, 140, 248, 0.35) !important;
+    color: #a5b4fc !important;
+  }
+  .badge-soft.badge-accent {
+    background-color: rgba(0, 199, 181, 0.14) !important;
+    border-color: rgba(0, 199, 181, 0.32) !important;
+    color: #0d9488 !important;
+  }
+  [data-theme="dark"] .badge-soft.badge-accent {
+    color: #2dd4bf !important;
+  }
+  .badge-soft.badge-success {
+    background-color: rgba(22, 163, 74, 0.14) !important;
+    border-color: rgba(22, 163, 74, 0.3) !important;
+    color: #15803d !important;
+  }
+  [data-theme="dark"] .badge-soft.badge-success {
+    color: #4ade80 !important;
+  }
+  .badge-soft.badge-warning {
+    background-color: rgba(245, 158, 11, 0.16) !important;
+    border-color: rgba(245, 158, 11, 0.34) !important;
+    color: #b45309 !important;
+  }
+  [data-theme="dark"] .badge-soft.badge-warning {
+    color: #fbbf24 !important;
+  }
+  .badge-soft.badge-error {
+    background-color: rgba(225, 29, 72, 0.14) !important;
+    border-color: rgba(225, 29, 72, 0.3) !important;
+    color: #e11d48 !important;
+  }
+  [data-theme="dark"] .badge-soft.badge-error {
+    color: #fb7185 !important;
+  }
+
+  .bg-error\/10,
+  .bg-error\/15 {
+    background-color: rgba(225, 29, 72, 0.12) !important;
+  }
+  .border-error\/30,
+  .border-error\/40 {
+    border-color: rgba(225, 29, 72, 0.38) !important;
+  }
+
+  .bg-warning\/10,
+  .bg-warning\/15 {
+    background-color: rgba(245, 158, 11, 0.14) !important;
+  }
+  .border-warning\/40 {
+    border-color: rgba(245, 158, 11, 0.42) !important;
+  }
+
+  .bg-success\/10,
+  .bg-success\/15 {
+    background-color: rgba(16, 185, 129, 0.13) !important;
+  }
+  .border-success\/40 {
+    border-color: rgba(16, 185, 129, 0.4) !important;
+  }
+
+  .bg-accent\/10,
+  .bg-accent\/15 {
+    background-color: rgba(0, 199, 181, 0.13) !important;
+  }
+  .border-accent\/25,
+  .border-accent\/40,
+  .border-accent\/50,
+  .border-accent\/60 {
+    border-color: rgba(0, 199, 181, 0.42) !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

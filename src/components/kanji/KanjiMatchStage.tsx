@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
+import {
+  captureDragGrabOffset,
+  findBestDropTarget,
+  projectDraggedRect,
+  resolveViewportPoint,
+  type DragGrabOffset,
+  type DropCandidate,
+  type Point2D,
+} from '../../lib/dragHitTest'
 import type { KanjiMatchRound } from '../../lib/kanjiQuiz'
 import { CachedImage } from '../CachedImage'
 import {
@@ -43,6 +52,9 @@ export function KanjiMatchStage({
   const [failedImageIds, setFailedImageIds] = useState<Set<string>>(() => new Set())
 
   const targetRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const draggableRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const activeGrabRef = useRef<DragGrabOffset | null>(null)
+  const lastDragEndAtRef = useRef<number>(0)
   const advanceTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -54,6 +66,7 @@ export function KanjiMatchStage({
     setShakeKanjiId(null)
     setAttemptedWrongIds(new Set())
     setFailedImageIds(new Set())
+    activeGrabRef.current = null
     return () => {
       if (advanceTimerRef.current !== null) {
         window.clearTimeout(advanceTimerRef.current)
@@ -61,22 +74,23 @@ export function KanjiMatchStage({
     }
   }, [round, roundIndex])
 
-  const findHitTargetId = (clientX: number, clientY: number): string | null => {
+  const resolveHitTargetId = (
+    event: MouseEvent | TouchEvent | PointerEvent,
+    pagePoint: Point2D,
+  ): string | null => {
+    const candidates: DropCandidate<string>[] = []
     for (const target of round.targets) {
       if (matchedIds.includes(target.id)) continue
       const el = targetRefs.current[target.id]
       if (!el) continue
-      const rect = el.getBoundingClientRect()
-      if (
-        clientX >= rect.left - 10 &&
-        clientX <= rect.right + 10 &&
-        clientY >= rect.top - 10 &&
-        clientY <= rect.bottom + 10
-      ) {
-        return target.id
-      }
+      candidates.push({
+        key: target.id,
+        rect: el.getBoundingClientRect(),
+      })
     }
-    return null
+    const viewportPointer = resolveViewportPoint(event, pagePoint)
+    const draggedRect = projectDraggedRect(viewportPointer, activeGrabRef.current)
+    return findBestDropTarget(candidates, viewportPointer, draggedRect)
   }
 
   const attemptMatch = (kanjiId: string, targetId: string) => {
@@ -169,7 +183,7 @@ export function KanjiMatchStage({
       className="bg-panel border-2 border-line rounded-3xl p-3.5 sm:p-6 w-full space-y-3.5 sm:space-y-5 shadow-sm"
     >
       {/* Target Grid (Images or Fallback Meanings) */}
-      <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2.5 sm:gap-4 max-w-[300px] sm:max-w-none mx-auto w-full">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3.5 sm:gap-6 md:gap-8 max-w-[400px] sm:max-w-none mx-auto w-full">
         {round.targets.map((item) => {
           const isMatched = matchedIds.includes(item.id)
           const isHovered = hoveredTargetId === item.id
@@ -254,7 +268,7 @@ export function KanjiMatchStage({
         <div className="text-[11px] font-bold uppercase tracking-wider text-muted text-center">
           Pilih / Tarik Kanji
         </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-2 sm:gap-4">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3 sm:gap-6 md:gap-8 max-w-[400px] sm:max-w-none mx-auto w-full">
           {round.draggables.map((item) => {
             const isMatched = matchedIds.includes(item.id)
             const isSelected = selectedKanjiId === item.id
@@ -275,6 +289,9 @@ export function KanjiMatchStage({
             return (
               <motion.div
                 key={item.id}
+                ref={(el) => {
+                  draggableRefs.current[item.id] = el
+                }}
                 drag
                 dragSnapToOrigin
                 dragElastic={0.18}
@@ -282,23 +299,33 @@ export function KanjiMatchStage({
                 dragTransition={{ bounceStiffness: 340, bounceDamping: 26 }}
                 whileDrag={{ scale: 1.08, rotate: -2, zIndex: 40 }}
                 whileTap={{ scale: 0.96 }}
-                onDragStart={() => {
+                onDragStart={(event, info) => {
+                  activeGrabRef.current = captureDragGrabOffset(
+                    draggableRefs.current[item.id],
+                    event,
+                    info.point,
+                  )
                   playTapSound()
                   triggerHaptic('tap')
                 }}
-                onDrag={(_event, info) => {
-                  const hit = findHitTargetId(info.point.x, info.point.y)
+                onDrag={(event, info) => {
+                  const hit = resolveHitTargetId(event, info.point)
                   setHoveredTargetId(hit)
                 }}
-                onDragEnd={(_event, info) => {
-                  const hit = findHitTargetId(info.point.x, info.point.y)
+                onDragEnd={(event, info) => {
+                  lastDragEndAtRef.current = Date.now()
+                  const hit = resolveHitTargetId(event, info.point)
+                  activeGrabRef.current = null
                   setHoveredTargetId(null)
                   if (hit) {
                     attemptMatch(item.id, hit)
                   }
                 }}
-                onClick={() => handleSelectKanji(item.id)}
-                className="w-full sm:w-44 md:w-52 lg:w-56 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
+                onClick={() => {
+                  if (Date.now() - lastDragEndAtRef.current < 150) return
+                  handleSelectKanji(item.id)
+                }}
+                className="relative w-full sm:w-44 md:w-52 lg:w-56 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
               >
                 <motion.div
                   animate={isShaking ? { x: [0, -7, 7, -5, 5, 0] } : { x: 0 }}
