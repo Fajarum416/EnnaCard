@@ -21,7 +21,6 @@ export function norm(input: string): string {
     .replace(/ty|cy/g, 'ch')
     .replace(/zy|jy/g, 'j')
     .replace(/ou/g, 'o')
-    .replace(/^wo$/g, 'o')
   return s.replace(/(a)\1+|(i)\2+|(u)\3+|(e)\4+|(o)\5+/g, (m) => m[0])
 }
 

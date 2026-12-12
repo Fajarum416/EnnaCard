@@ -1043,7 +1043,7 @@ function AppContent() {
           isAdmin
             ? 'relative z-10 w-full max-w-full m-0 min-h-screen'
             : isPractice
-              ? 'relative z-10 w-full max-w-full m-0 flex flex-col px-4 pt-3 pb-20 sm:pb-2 md:px-16 md:pt-5 md:pb-8 xl:px-[120px] xl:pt-6 xl:pb-10'
+              ? 'relative z-10 w-full max-w-full m-0 flex flex-col px-4 pt-3 pb-4 sm:pb-2 md:px-16 md:pt-5 md:pb-8 xl:px-[120px] xl:pt-6 xl:pb-10'
               : isDashboard
                 ? 'relative z-10 w-full max-w-full m-0 px-5 pt-4 pb-20 sm:pb-3 md:px-16 md:pt-5 md:pb-5 xl:px-[120px] xl:pt-6 xl:pb-6'
                 : `relative z-10 w-full max-w-full m-0 px-5 pt-4 ${
