@@ -191,13 +191,11 @@ export default function Portal({ onLogin }: PortalProps) {
           )}
           {user && (
             <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
+              to="/leaderboard"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning/15 hover:bg-warning/25 border border-warning/40 text-[11px] sm:text-xs font-bold text-ink no-underline transition-colors"
             >
-              <span>Progres Lengkap</span>
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
+              <span aria-hidden="true">🏆</span>
+              <span>Peringkat</span>
             </Link>
           )}
         </div>

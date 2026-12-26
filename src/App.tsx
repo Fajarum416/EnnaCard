@@ -13,6 +13,8 @@ import { useTheme } from './store/useTheme'
 import { Logo } from './components/Logo'
 import { BackgroundPattern } from './components/BackgroundPattern'
 import Home from './pages/Home'
+import Leaderboard from './pages/Leaderboard'
+import LeaderboardGuide from './pages/LeaderboardGuide'
 import OnboardingPage from './pages/OnboardingPage'
 import Portal from './pages/Portal'
 import Practice from './pages/Practice'
@@ -434,7 +436,9 @@ function AppContent() {
       <>
       <header
         className={`sticky top-0 z-50 w-full transition-all duration-200 ${
-          scrolled ? 'bg-panel/90 backdrop-blur-md shadow-sm' : 'bg-transparent'
+          scrolled
+            ? 'bg-panel sm:bg-panel/90 sm:backdrop-blur-md shadow-sm'
+            : 'bg-panel border-b border-line/60 sm:bg-transparent sm:border-b-0'
         }`}
       >
         <div className="navbar bg-transparent w-full px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px] py-3 sm:py-3.5 md:py-4 justify-between">
@@ -1028,7 +1032,7 @@ function AppContent() {
         </div>
         <div
           className={`w-full transition-all duration-300 ${
-            scrolled ? 'px-0' : 'px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px]'
+            scrolled ? 'hidden sm:block px-0' : 'px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px]'
           }`}
         >
           <div className="h-0.5 w-full bg-ink/20" />
@@ -1072,6 +1076,8 @@ function AppContent() {
           <Route path="/vocab/:level/:chapter" element={<VocabPractice onLogin={onLogin} />} />
           <Route path="/kanji" element={<KanjiHome onLogin={onLogin} />} />
           <Route path="/kanji/:level/:chapter" element={<KanjiPractice onLogin={onLogin} />} />
+          <Route path="/leaderboard" element={<Leaderboard onLogin={onLogin} />} />
+          <Route path="/leaderboard/guide" element={<LeaderboardGuide />} />
           <Route path="/dashboard" element={<UserDashboard />} />
           <Route path="/profile" element={<Profile onDeleteAccount={onDelete} onLogout={onLogout} />} />
           <Route path="/admin" element={<AdminLayout onLogout={onLogout} />}>

@@ -32,7 +32,7 @@ export default function VocabHome({ onLogin }: VocabHomeProps) {
           <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-ink tracking-tight">
             Flashcard Kosakata
           </h1>
-          <p className="text-xs sm:text-sm md:text-base text-muted mt-1">
+          <p className="hidden sm:block text-sm md:text-base text-muted mt-1">
             Pilih level JLPT dan bab kosakata untuk mulai menghafal dengan metode flashcard.
           </p>
         </div>

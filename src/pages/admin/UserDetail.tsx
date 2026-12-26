@@ -4,9 +4,9 @@ import { useAdminRealtime } from '../../hooks/useAdminRealtime'
 import { SlidingTabs } from '../../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../../data/kana'
 import { type KanjiLevel } from '../../data/kanji'
-import { fetchUserDetail, resetProgress, setDisabled, setRole, type MaterialSessionRow, type UserDetail } from '../../lib/admin'
+import { fetchUserDetail, resetProgress, setDisabled, setLeaderboardLevel, setRole, type MaterialSessionRow, type UserDetail } from '../../lib/admin'
 import { formatRelativeDue, summarizeCollectionDue, summarizeUserDetailDue } from '../../lib/adminDue'
-import { formatLearningLevel, formatModuleLabel } from '../../lib/learningPreferences'
+import { formatLearningLevel, formatModuleLabel, type LearningLevel } from '../../lib/learningPreferences'
 import { TOTAL_CARDS, masteryLevel, percent, streak, type Level, type ProgressRow } from '../../lib/mastery'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
@@ -323,6 +323,23 @@ export default function AdminUserDetail() {
     }
   }
 
+  const handleChangeLeaderboardLevel = async (rawValue: string) => {
+    if (!data) return
+    const nextLevel = rawValue === 'auto' ? null : (rawValue as LearningLevel)
+    try {
+      await setLeaderboardLevel(data.profile.id, nextLevel)
+      showToast(
+        nextLevel
+          ? `Level Leaderboard diatur ke ${formatLearningLevel(nextLevel)}.`
+          : 'Level Leaderboard dikembalikan ke Otomatis (sesuai materi).',
+        'success',
+      )
+      load()
+    } catch (err: any) {
+      showToast(`Gagal mengubah level leaderboard: ${err.message}`, 'error')
+    }
+  }
+
   const handleToggleRole = async () => {
     ;(document.getElementById('detail_role_confirm_modal') as HTMLDialogElement | null)?.close()
     const nextRole = profile.role === 'admin' ? 'user' : 'admin'
@@ -386,9 +403,9 @@ export default function AdminUserDetail() {
                 <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-pill text-ink">
                   🔥 Beruntun: {userStreak} hari
                 </span>
-                {profile.learning_level && (
+                {(profile.leaderboard_level_override || profile.learning_level) && (
                   <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-accent/15 text-accent font-semibold">
-                    Level: {formatLearningLevel(profile.learning_level)}
+                    Level: {formatLearningLevel(profile.leaderboard_level_override ?? profile.learning_level)}
                   </span>
                 )}
                 {profile.teacher_name && (
@@ -540,6 +557,36 @@ export default function AdminUserDetail() {
             </span>
           )}
         </div>
+
+        {/* Pengaturan Level Leaderboard (Override Admin) */}
+        {profile.role !== 'admin' && (
+          <div className="mt-2.5 sm:mt-3.5 pt-2.5 sm:pt-3.5 border-t border-line flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center flex-wrap gap-1.5 text-[11px] sm:text-xs">
+              <span className="font-semibold text-ink">Level Leaderboard:</span>
+              {profile.leaderboard_level_override ? (
+                <span className="badge badge-soft badge-accent badge-xs sm:badge-sm font-semibold">
+                  Manual (Admin)
+                </span>
+              ) : (
+                <span className="badge badge-soft badge-neutral badge-xs sm:badge-sm font-semibold">
+                  Otomatis (dari materi)
+                </span>
+              )}
+            </div>
+            <select
+              aria-label="Atur Level Leaderboard Siswa"
+              value={profile.leaderboard_level_override ?? 'auto'}
+              onChange={(e) => void handleChangeLeaderboardLevel(e.target.value)}
+              className="select select-xs rounded-full bg-pill border border-line text-ink font-semibold w-full sm:w-auto min-w-[180px] cursor-pointer"
+            >
+              <option value="auto">Otomatis (dari materi)</option>
+              <option value="beginner">Pemula</option>
+              <option value="n5">JLPT N5</option>
+              <option value="n4">JLPT N4</option>
+              <option value="jft">JFT / Kerja</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* 3 Category Tabs */}

@@ -123,6 +123,10 @@ select,
     padding: 1rem;
     border-radius: 1rem;
   }
+  .modal-box.leaderboard-profile-modal {
+    width: calc(100% - 2.5rem);
+    max-width: 36rem;
+  }
   .modal-box h3 {
     font-size: 1rem;
     line-height: 1.35;
@@ -297,8 +301,31 @@ select,
   }
 }
 
+/* Shimmer skeleton jelas & serasi dengan tema terang/gelap */
+.skeleton {
+  background-color: var(--pill);
+  background-image: linear-gradient(
+    105deg,
+    var(--pill) 30%,
+    var(--pill-on) 50%,
+    var(--pill) 70%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: ennacard-skeleton 1.4s ease-in-out infinite;
+}
+
+@keyframes ennacard-skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *:not(.skeleton) {
     animation: none !important;
     transition: none !important;
   }

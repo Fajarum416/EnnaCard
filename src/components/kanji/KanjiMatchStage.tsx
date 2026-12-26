@@ -29,12 +29,6 @@ interface KanjiMatchStageProps {
   onRoundComplete: () => void
 }
 
-function getReadingHint(item: KanjiItem): string {
-  if (item.kunyomi && item.kunyomi !== '-') return item.kunyomi.split(' ')[0]
-  if (item.onyomi && item.onyomi !== '-') return item.onyomi.split(' ')[0]
-  return ''
-}
-
 export function KanjiMatchStage({
   round,
   roundIndex,
@@ -273,7 +267,6 @@ export function KanjiMatchStage({
             const isMatched = matchedIds.includes(item.id)
             const isSelected = selectedKanjiId === item.id
             const isShaking = shakeKanjiId === item.id
-            const readingHint = getReadingHint(item)
 
             if (isMatched) {
               return (
@@ -341,11 +334,6 @@ export function KanjiMatchStage({
                   <span className="text-xl sm:text-4xl font-medium font-japanese leading-none">
                     {item.kanji}
                   </span>
-                  {readingHint && (
-                    <span className="text-[10px] sm:text-[11px] font-japanese text-muted truncate max-w-full leading-tight">
-                      {readingHint}
-                    </span>
-                  )}
                 </motion.div>
               </motion.div>
             )

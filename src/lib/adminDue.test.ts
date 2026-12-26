@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { formatRelativeDue, summarizeCollectionDue, summarizeUserDetailDue } from './adminDue'
+import {
+  formatRelativeDue,
+  matchesOverdueAgeFilter,
+  matchesUpcomingWindowFilter,
+  summarizeCollectionDue,
+  summarizeUserDetailDue,
+} from './adminDue'
 import type { ProgressRow } from './mastery'
 
 const MIN_MS = 60 * 1000
@@ -54,5 +60,30 @@ describe('adminDue helpers', () => {
     expect(userDue.totalDue).toBe(2)
     expect(userDue.oldestDueAt).toBe(new Date(now - 3 * DAY_MS).toISOString())
     expect(userDue.nextDueAt).toBe(new Date(now + 1 * HOUR_MS).toISOString())
+  })
+
+  it('memfilter durasi keterlambatan jatuh tempo dan rentang jadwal berikutnya', () => {
+    const now = Date.UTC(2026, 11, 4, 10, 0, 0)
+    const overdue6h = new Date(now - 6 * HOUR_MS).toISOString()
+    const overdue2d = new Date(now - 2 * DAY_MS).toISOString()
+    const overdue10d = new Date(now - 10 * DAY_MS).toISOString()
+
+    expect(matchesOverdueAgeFilter(overdue6h, 'under_1d', now)).toBe(true)
+    expect(matchesOverdueAgeFilter(overdue6h, 'gte_1d', now)).toBe(false)
+    expect(matchesOverdueAgeFilter(overdue2d, 'gte_1d', now)).toBe(true)
+    expect(matchesOverdueAgeFilter(overdue2d, 'gte_3d', now)).toBe(false)
+    expect(matchesOverdueAgeFilter(overdue10d, 'gte_7d', now)).toBe(true)
+    expect(matchesOverdueAgeFilter(overdue10d, 'gte_14d', now)).toBe(false)
+    expect(matchesOverdueAgeFilter(null, 'gte_1d', now)).toBe(false)
+    expect(matchesOverdueAgeFilter(null, 'all', now)).toBe(true)
+
+    const next12h = new Date(now + 12 * HOUR_MS).toISOString()
+    const next5d = new Date(now + 5 * DAY_MS).toISOString()
+    const next14d = new Date(now + 14 * DAY_MS).toISOString()
+
+    expect(matchesUpcomingWindowFilter(next12h, 'lte_1d', now)).toBe(true)
+    expect(matchesUpcomingWindowFilter(next5d, 'lte_1d', now)).toBe(false)
+    expect(matchesUpcomingWindowFilter(next5d, 'lte_7d', now)).toBe(true)
+    expect(matchesUpcomingWindowFilter(next14d, 'gt_7d', now)).toBe(true)
   })
 })

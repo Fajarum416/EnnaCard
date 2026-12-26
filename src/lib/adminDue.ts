@@ -135,3 +135,84 @@ export function summarizeUserDetailDue(
     nextDueAt,
   }
 }
+
+export type OverdueAgeFilter =
+  | 'all'
+  | 'under_1d'
+  | 'gte_1d'
+  | 'gte_3d'
+  | 'gte_7d'
+  | 'gte_14d'
+  | 'gte_30d'
+
+export type UpcomingWindowFilter = 'all' | 'lte_1d' | 'lte_3d' | 'lte_7d' | 'gt_7d'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+export const OVERDUE_AGE_OPTIONS: Array<{ value: OverdueAgeFilter; label: string }> = [
+  { value: 'all', label: 'Semua Durasi' },
+  { value: 'under_1d', label: 'Baru lewat (< 1 hari)' },
+  { value: 'gte_1d', label: 'Lewat ≥ 1 hari' },
+  { value: 'gte_3d', label: 'Lewat ≥ 3 hari' },
+  { value: 'gte_7d', label: 'Lewat ≥ 7 hari' },
+  { value: 'gte_14d', label: 'Lewat ≥ 14 hari' },
+  { value: 'gte_30d', label: 'Lewat ≥ 30 hari' },
+]
+
+export const UPCOMING_WINDOW_OPTIONS: Array<{ value: UpcomingWindowFilter; label: string }> = [
+  { value: 'all', label: 'Semua Jadwal' },
+  { value: 'lte_1d', label: '≤ 24 jam lagi' },
+  { value: 'lte_3d', label: '≤ 3 hari lagi' },
+  { value: 'lte_7d', label: '≤ 7 hari lagi' },
+  { value: 'gt_7d', label: '> 7 hari lagi' },
+]
+
+export function matchesOverdueAgeFilter(
+  oldestDueAt: string | null | undefined,
+  filter: OverdueAgeFilter,
+  now: number = Date.now(),
+): boolean {
+  if (filter === 'all') return true
+  if (!oldestDueAt) return false
+  const dueMs = Date.parse(oldestDueAt)
+  if (!Number.isFinite(dueMs)) return false
+  const overdueMs = now - dueMs
+  if (overdueMs < 0) return false
+  switch (filter) {
+    case 'under_1d':
+      return overdueMs < DAY_MS
+    case 'gte_1d':
+      return overdueMs >= 1 * DAY_MS
+    case 'gte_3d':
+      return overdueMs >= 3 * DAY_MS
+    case 'gte_7d':
+      return overdueMs >= 7 * DAY_MS
+    case 'gte_14d':
+      return overdueMs >= 14 * DAY_MS
+    case 'gte_30d':
+      return overdueMs >= 30 * DAY_MS
+  }
+}
+
+export function matchesUpcomingWindowFilter(
+  nextDueAt: string | null | undefined,
+  filter: UpcomingWindowFilter,
+  now: number = Date.now(),
+): boolean {
+  if (filter === 'all') return true
+  if (!nextDueAt) return false
+  const dueMs = Date.parse(nextDueAt)
+  if (!Number.isFinite(dueMs)) return false
+  const remainMs = dueMs - now
+  if (remainMs <= 0) return false
+  switch (filter) {
+    case 'lte_1d':
+      return remainMs <= 1 * DAY_MS
+    case 'lte_3d':
+      return remainMs <= 3 * DAY_MS
+    case 'lte_7d':
+      return remainMs <= 7 * DAY_MS
+    case 'gt_7d':
+      return remainMs > 7 * DAY_MS
+  }
+}
