@@ -21,6 +21,7 @@ import { pickQuizSticker } from '../../lib/stickers'
 import { useStickerStore } from '../../store/useStickerStore'
 import { FsrsRatingBar } from '../../components/FsrsRatingBar'
 import { FlashcardSessionComplete } from '../../components/FlashcardSessionComplete'
+import { SessionXpBadge } from '../../components/SessionXpBadge'
 import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
 import {
   fireQuizConfetti,
@@ -652,6 +653,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
           sessionCorrect={sessionCorrect}
           sessionIncorrect={sessionIncorrect}
           nextDue={nextDueInfo}
+          xpModule="vocab"
           backTo={`/vocab?level=${validLevel}`}
           onStartFreePractice={() => initFlashcardQueue(true)}
           onStartQuiz={() => applyModeChange('quiz')}
@@ -686,6 +688,12 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
               <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{accuracy}%</div>
             </div>
           </div>
+
+          <SessionXpBadge
+            module="vocab"
+            totalCards={totalReviewed}
+            correctCards={sessionCorrect}
+          />
 
           {quizStickerUrl && (
             <motion.div

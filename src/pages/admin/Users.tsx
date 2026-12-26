@@ -249,11 +249,11 @@ export default function AdminUsers() {
                             )}
                           </div>
                           <div className="text-muted text-[11px] truncate">{u.email || u.id}</div>
-                          {(u.learning_level || u.teacher_name) && (
+                          {(u.leaderboard_level_override || u.learning_level || u.teacher_name) && (
                             <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
-                              {u.learning_level && (
+                              {(u.leaderboard_level_override || u.learning_level) && (
                                 <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-accent/10 text-accent text-[10px] font-semibold">
-                                  {formatLearningLevel(u.learning_level)}
+                                  {formatLearningLevel(u.leaderboard_level_override ?? u.learning_level)}
                                 </span>
                               )}
                               {u.teacher_name && (

@@ -3,6 +3,14 @@ import type { SessionDetails } from './sessionDetails'
 import { TOTAL_CARDS, percent, type ProgressRow } from './mastery'
 import type { LearningLevel, LearningModule } from './learningPreferences'
 import { createEmptyUserDueSummary, type UserDueSummary } from './adminDue'
+import {
+  aggregateKanjiMistakes,
+  aggregateVocabMistakes,
+  type KanaMistakeStat,
+  type KanjiMistakeStat,
+  type ModuleSessions7d,
+  type VocabMistakeStat,
+} from './adminOverviewStats'
 
 function isMissingProfileColumnError(message: string): boolean {
   const lower = message.toLowerCase()
@@ -23,13 +31,108 @@ export interface Overview {
   total_users: number
   dau: number
   wau: number
-  top_mistakes: { kana_id: string; wrong: number; correct: number }[]
+  sessions_7d: ModuleSessions7d
+  top_mistakes: KanaMistakeStat[]
+  top_vocab_mistakes: VocabMistakeStat[]
+  top_kanji_mistakes: KanjiMistakeStat[]
+}
+
+interface RawOverviewRpc {
+  total_users?: number
+  dau?: number
+  wau?: number
+  sessions_7d?: Partial<ModuleSessions7d>
+  top_mistakes?: KanaMistakeStat[]
+  top_vocab_mistakes?: VocabMistakeStat[]
+  top_kanji_mistakes?: KanjiMistakeStat[]
 }
 
 export async function fetchOverview(): Promise<Overview> {
-  const { data, error } = await client().rpc('admin_overview')
+  const c = client()
+  const { data, error } = await c.rpc('admin_overview')
   if (error) throw new Error(error.message)
-  return data as Overview
+
+  const raw = (data ?? {}) as RawOverviewRpc
+  const hasV2Fields =
+    Array.isArray(raw.top_vocab_mistakes) &&
+    Array.isArray(raw.top_kanji_mistakes) &&
+    raw.sessions_7d !== undefined
+
+  if (hasV2Fields) {
+    return {
+      total_users: Number(raw.total_users) || 0,
+      dau: Number(raw.dau) || 0,
+      wau: Number(raw.wau) || 0,
+      sessions_7d: {
+        kana: Number(raw.sessions_7d?.kana) || 0,
+        vocab: Number(raw.sessions_7d?.vocab) || 0,
+        kanji: Number(raw.sessions_7d?.kanji) || 0,
+      },
+      top_mistakes: raw.top_mistakes ?? [],
+      top_vocab_mistakes: raw.top_vocab_mistakes ?? [],
+      top_kanji_mistakes: raw.top_kanji_mistakes ?? [],
+    }
+  }
+
+  // Fallback otomatis bila migrasi SQL 20261205000000_admin_overview_v2.sql belum dijalankan di server
+  const since7dIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+  const dayAgoMs = Date.now() - 24 * 60 * 60 * 1000
+
+  const [
+    vocabMistakeRows,
+    kanjiMistakeRows,
+    kanaSes7d,
+    vocabSes7d,
+    kanjiSes7d,
+    kanaProg7d,
+    vocabProg7d,
+    kanjiProg7d,
+  ] = await Promise.all([
+    c.from('vocab_progress').select('word_id, level, chapter, ok, no').gt('no', 0).limit(2000),
+    c.from('kanji_progress').select('kanji_id, level, chapter, ok, no').gt('no', 0).limit(2000),
+    c.from('study_sessions').select('user_id, started_at').gt('started_at', since7dIso),
+    c.from('vocab_sessions').select('user_id, started_at').gt('started_at', since7dIso),
+    c.from('kanji_sessions').select('user_id, started_at').gt('started_at', since7dIso),
+    c.from('card_progress').select('user_id, last_reviewed_at').gt('last_reviewed_at', since7dIso),
+    c.from('vocab_progress').select('user_id, last_reviewed_at').gt('last_reviewed_at', since7dIso),
+    c.from('kanji_progress').select('user_id, last_reviewed_at').gt('last_reviewed_at', since7dIso),
+  ])
+
+  const dauSet = new Set<string>()
+  const wauSet = new Set<string>()
+  const collectActive = (
+    rows: Array<{ user_id: string; ts?: string | null }> | null | undefined,
+  ) => {
+    if (!rows) return
+    for (const r of rows) {
+      if (!r.user_id) continue
+      wauSet.add(r.user_id)
+      if (r.ts && Date.parse(r.ts) > dayAgoMs) {
+        dauSet.add(r.user_id)
+      }
+    }
+  }
+
+  collectActive(kanaSes7d.data?.map((r) => ({ user_id: r.user_id, ts: r.started_at })))
+  collectActive(vocabSes7d.data?.map((r) => ({ user_id: r.user_id, ts: r.started_at })))
+  collectActive(kanjiSes7d.data?.map((r) => ({ user_id: r.user_id, ts: r.started_at })))
+  collectActive(kanaProg7d.data?.map((r) => ({ user_id: r.user_id, ts: r.last_reviewed_at })))
+  collectActive(vocabProg7d.data?.map((r) => ({ user_id: r.user_id, ts: r.last_reviewed_at })))
+  collectActive(kanjiProg7d.data?.map((r) => ({ user_id: r.user_id, ts: r.last_reviewed_at })))
+
+  return {
+    total_users: Number(raw.total_users) || 0,
+    dau: Math.max(Number(raw.dau) || 0, dauSet.size),
+    wau: Math.max(Number(raw.wau) || 0, wauSet.size),
+    sessions_7d: {
+      kana: kanaSes7d.data?.length ?? 0,
+      vocab: vocabSes7d.data?.length ?? 0,
+      kanji: kanjiSes7d.data?.length ?? 0,
+    },
+    top_mistakes: raw.top_mistakes ?? [],
+    top_vocab_mistakes: aggregateVocabMistakes(vocabMistakeRows.data ?? []),
+    top_kanji_mistakes: aggregateKanjiMistakes(kanjiMistakeRows.data ?? []),
+  }
 }
 
 export interface AdminUser {
@@ -43,6 +146,7 @@ export interface AdminUser {
   last_login_at: string | null
   teacher_name?: string | null
   learning_level?: LearningLevel | null
+  leaderboard_level_override?: LearningLevel | null
   enabled_modules?: LearningModule[] | null
   hiraganaPct: number
   katakanaPct: number
@@ -61,7 +165,7 @@ export async function fetchUsers(): Promise<AdminUser[]> {
   const [profilesInit, mastery, materialRpc, dueRpc] = await Promise.all([
     c
       .from('profiles')
-      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, leaderboard_level_override, enabled_modules')
       .order('created_at', { ascending: false }),
     c.from('user_mastery').select('user_id, script, mastered'),
     c.rpc('admin_material_mastery'),
@@ -216,7 +320,7 @@ export async function fetchUserDetail(id: string): Promise<UserDetail> {
   const [pInit, progInit, ses, vpInit, vs, kpInit, ks] = await Promise.all([
     c
       .from('profiles')
-      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, enabled_modules')
+      .select('id, email, display_name, avatar_url, role, disabled, created_at, last_login_at, teacher_name, learning_level, leaderboard_level_override, enabled_modules')
       .eq('id', id)
       .maybeSingle(),
     c.from('card_progress').select('kana_id, ok, no, box, due_at').eq('user_id', id),
@@ -307,4 +411,20 @@ export async function setDisabled(id: string, disabled: boolean): Promise<void> 
 export async function setRole(id: string, role: 'user' | 'admin'): Promise<void> {
   const { error } = await client().rpc('admin_set_role', { p_user: id, p_role: role })
   if (error) throw new Error(error.message)
+}
+
+export async function setLeaderboardLevel(id: string, level: LearningLevel | null): Promise<void> {
+  const { error } = await client().rpc('admin_set_leaderboard_level', {
+    p_user: id,
+    p_level: level,
+  })
+  if (error) {
+    const msg = error.message ?? ''
+    if (/could not find the function|admin_set_leaderboard_level/i.test(msg)) {
+      throw new Error(
+        'Fitur ubah level leaderboard belum aktif di server. Jalankan migrasi SQL 20261207000000_leaderboard_leagues.sql di Supabase terlebih dahulu.',
+      )
+    }
+    throw new Error(msg)
+  }
 }

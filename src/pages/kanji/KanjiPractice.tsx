@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useNowTick } from '../../hooks/useNowTick'
 import { SlidingTabs } from '../../components/Segmented'
+import { SessionXpBadge } from '../../components/SessionXpBadge'
 import { type KanjiItem, type KanjiLevel } from '../../data/kanji'
 import { isGuestChapterUnlocked } from '../../lib/learningPreferences'
 import { useAuth } from '../../store/useAuth'
@@ -25,7 +26,7 @@ import {
   type KanjiQuizPlan,
   type KanjiQuizStage,
 } from '../../lib/kanjiQuiz'
-import { getVocabMeaningSize } from '../../lib/cardTextSize'
+import { getKanjiDisplaySize, getVocabMeaningSize } from '../../lib/cardTextSize'
 import {
   fireQuizConfetti,
   playQuizWinSound,
@@ -562,6 +563,12 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
             </div>
           </div>
 
+          <SessionXpBadge
+            module="kanji"
+            totalCards={totalReviewed}
+            correctCards={sessionCorrect}
+          />
+
           {quizStickerUrl && (
             <motion.div
               initial={{ scale: 0.75, opacity: 0 }}
@@ -671,7 +678,7 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
         </div>
       ) : practiceMode === 'quiz' && quizPlan ? (
         /* Mode Kuiz Bertahap 3-Tahap */
-        <div className="space-y-4 overflow-x-hidden">
+        <div className="space-y-4 overflow-x-clip -mx-4 px-4 sm:-mx-8 sm:px-8">
           {isDueOnlyQuiz && (
             <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-accent/10 border border-accent/25 text-xs text-ink">
               <span className="font-semibold text-accent">
@@ -851,7 +858,11 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
                     practiceMode === 'flashcard' && isFlipped ? 'flip-3d-face-hidden' : ''
                   }`}
                 >
-                  <div className="text-7xl sm:text-8xl md:text-9xl font-normal text-ink tracking-wide font-japanese leading-none">
+                  <div
+                    className={`${getKanjiDisplaySize(currentItem?.kanji)} font-normal text-ink tracking-wide font-japanese leading-tight max-w-full ${
+                      (currentItem?.kanji?.trim().length ?? 0) <= 9 ? 'whitespace-nowrap' : 'break-words'
+                    }`}
+                  >
                     {currentItem?.kanji}
                   </div>
                 </div>

@@ -91,7 +91,7 @@ export default function KanjiHome({ onLogin }: KanjiHomeProps) {
           <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-ink tracking-tight">
             Flashcard Kanji
           </h1>
-          <p className="text-xs sm:text-sm md:text-base text-muted mt-1">
+          <p className="hidden sm:block text-sm md:text-base text-muted mt-1">
             Pilih level (JLPT N5, JLPT N4, atau JFT) dan bab Kanji untuk mulai menghafal dengan sistem SRS.
           </p>
         </div>

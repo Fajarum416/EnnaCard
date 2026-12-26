@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import type { NextDueInfo } from '../lib/fsrsReminder'
+import { SessionXpBadge } from './SessionXpBadge'
 
 interface FlashcardSessionCompleteProps {
   chapterTitle: string
   sessionCorrect: number
   sessionIncorrect: number
   nextDue: NextDueInfo | null
+  xpModule?: 'vocab' | 'kanji'
   backTo: string
   backLabel?: string
   onStartFreePractice: () => void
@@ -18,6 +20,7 @@ export function FlashcardSessionComplete({
   sessionCorrect,
   sessionIncorrect,
   nextDue,
+  xpModule,
   backTo,
   backLabel = 'Kembali ke Daftar Bab',
   onStartFreePractice,
@@ -74,6 +77,15 @@ export function FlashcardSessionComplete({
             </div>
           </div>
         </div>
+      )}
+
+      {hasReviewed && xpModule && (
+        <SessionXpBadge
+          module={xpModule}
+          totalCards={totalReviewed}
+          correctCards={sessionCorrect}
+          isFlashcard
+        />
       )}
 
       {nextDue && (

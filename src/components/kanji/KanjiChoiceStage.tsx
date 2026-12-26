@@ -8,7 +8,7 @@ import {
   pickKanjiChoiceDirection,
   type KanjiChoiceDirection,
 } from '../../lib/kanjiQuiz'
-import { getVocabMeaningSize } from '../../lib/cardTextSize'
+import { getKanjiDisplaySize, getKanjiOptionSize, getVocabMeaningSize } from '../../lib/cardTextSize'
 import {
   playCorrectSound,
   playWrongSound,
@@ -100,7 +100,7 @@ export function KanjiChoiceStage({
         : 'Pilih arti yang paling tepat untuk Kanji di atas'
 
   return (
-    <div className="space-y-4 overflow-hidden">
+    <div className="space-y-4">
       <AnimatePresence mode="wait">
         <motion.div
           key={`${item.id}-${itemIndex}`}
@@ -126,7 +126,11 @@ export function KanjiChoiceStage({
                 {item.meaning}
               </div>
             ) : (
-              <div className="text-6xl sm:text-8xl font-normal text-ink font-japanese leading-none">
+              <div
+                className={`${getKanjiDisplaySize(item.kanji)} font-normal text-ink font-japanese leading-tight max-w-full ${
+                  item.kanji.trim().length <= 9 ? 'whitespace-nowrap' : 'break-words'
+                }`}
+              >
                 {item.kanji}
               </div>
             )}
@@ -176,7 +180,9 @@ export function KanjiChoiceStage({
                 {idx + 1}
               </span>
               {direction === 'meaning_to_kanji' ? (
-                <span className="text-2xl sm:text-3xl font-medium font-japanese leading-none">{opt.kanji}</span>
+                <span className={`${getKanjiOptionSize(opt.kanji)} font-medium font-japanese leading-tight`}>
+                  {opt.kanji}
+                </span>
               ) : direction === 'kanji_to_reading' ? (
                 <span className="break-words leading-snug font-japanese font-medium">{getKanjiDisplayReading(opt) || '-'}</span>
               ) : (

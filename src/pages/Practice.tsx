@@ -10,6 +10,7 @@ import { createResponseTimer } from '../lib/responseTimer'
 import { scheduleFsrsReminderNotification } from '../lib/notifications'
 import { fireQuizConfetti, playCorrectSound, playQuizWinSound, playWrongSound } from '../lib/quizFeedback'
 import { setQuizLeaveGuard } from '../lib/quizNavigationGuard'
+import { SessionXpBadge } from '../components/SessionXpBadge'
 import { TypeStyleSwitches, scriptTitle } from '../components/TypeStyleSwitches'
 import { KanjiCorrectOverlay } from '../components/kanji/KanjiCorrectOverlay'
 import { useSelection } from '../store/useSelection'
@@ -272,9 +273,10 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
         className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center"
       >
         <h2 className="text-[64px] md:text-[80px] leading-none m-0 font-light">{accuracy(s.ok, s.q.length)}%</h2>
-        <p className="text-muted text-sm md:text-base mt-3 mb-6">
+        <p className="text-muted text-sm md:text-base mt-3 mb-4">
           {s.ok} benar pada percobaan pertama, {s.bad} salah, {s.q.length} kartu
         </p>
+        <SessionXpBadge module="kana" totalCards={s.q.length} correctCards={s.ok} className="mb-6" />
         <div className="flex gap-3 justify-center flex-wrap">
           {onlyDue && remainingDue.length === 0 ? (
             <Link
