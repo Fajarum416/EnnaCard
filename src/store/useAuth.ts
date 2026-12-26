@@ -241,38 +241,20 @@ export const useAuth = create<AuthState>((set, get) => ({
     const trimmedAvatar = avatarUrl?.trim()
     const isDataUrlAvatar = Boolean(trimmedAvatar?.startsWith('data:'))
 
-    // JANGAN PERNAH menyimpan Base64 Data URL ke `auth.users.user_metadata` karena akan masuk ke JWT header
-    // dan dapat menyebabkan HTTP 431 Request Header Fields Too Large di seluruh API Supabase.
-    const metadataUpdate: Record<string, string | null> = {}
-    if (trimmedName) metadataUpdate.full_name = trimmedName
-    if (trimmedAvatar) {
-      if (!isDataUrlAvatar) {
-        metadataUpdate.avatar_url = trimmedAvatar
-      } else if (String(currentUser.user_metadata?.avatar_url ?? '').startsWith('data:')) {
-        metadataUpdate.avatar_url = null
-      }
-    }
-
-    if (Object.keys(metadataUpdate).length > 0) {
-      const { data, error } = await supabase.auth.updateUser({
-        data: metadataUpdate,
-      })
-      if (error) return error.message
-      if (data.user) {
-        set({ user: data.user })
-      }
-    }
-
     const profileUpdate: Record<string, string> = {}
     if (trimmedName) profileUpdate.display_name = trimmedName
     if (trimmedAvatar) profileUpdate.avatar_url = trimmedAvatar
 
+    // Simpan ke tabel utama `public.profiles` terlebih dahulu (sumber utama Navbar, Profil, Leaderboard & Admin)
     if (Object.keys(profileUpdate).length > 0) {
-      const { error: profErr } = await supabase
+      const { data: updatedRow, error: profErr } = await supabase
         .from('profiles')
         .update(profileUpdate)
         .eq('id', currentUser.id)
+        .select('id')
+        .maybeSingle()
       if (profErr) return profErr.message
+      if (!updatedRow) return 'Data profil tidak ditemukan. Silakan keluar lalu masuk kembali.'
 
       const prevProfile = get().profile
       set({
@@ -284,7 +266,33 @@ export const useAuth = create<AuthState>((set, get) => ({
           enabledModules: prevProfile?.enabledModules ?? [...ALL_LEARNING_MODULES],
           onboardingCompleted: prevProfile?.onboardingCompleted ?? true,
         },
+        profileLoaded: true,
       })
+    }
+
+    // JANGAN PERNAH menyimpan Base64 Data URL ke `auth.users.user_metadata` karena akan masuk ke JWT header
+    // dan dapat menyebabkan HTTP 431 Request Header Fields Too Large di seluruh API Supabase.
+    const currentMetaName = String(currentUser.user_metadata?.full_name ?? '').trim()
+    const currentMetaAvatar = String(currentUser.user_metadata?.avatar_url ?? '').trim()
+    const metadataUpdate: Record<string, string | null> = {}
+    if (trimmedName && trimmedName !== currentMetaName) {
+      metadataUpdate.full_name = trimmedName
+    }
+    if (trimmedAvatar) {
+      if (!isDataUrlAvatar && trimmedAvatar !== currentMetaAvatar) {
+        metadataUpdate.avatar_url = trimmedAvatar
+      } else if (isDataUrlAvatar && currentMetaAvatar.startsWith('data:')) {
+        metadataUpdate.avatar_url = null
+      }
+    }
+
+    if (Object.keys(metadataUpdate).length > 0) {
+      const { data, error: metaErr } = await supabase.auth.updateUser({
+        data: metadataUpdate,
+      })
+      if (!metaErr && data.user) {
+        set({ user: data.user })
+      }
     }
 
     return null

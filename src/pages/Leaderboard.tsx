@@ -636,8 +636,8 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
             )}
           </div>
         ) : !data.me.rank && data.me.score === 0 ? null : (
-          <div className="bg-panel border-2 border-accent/35 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="bg-panel border-2 border-accent/35 rounded-2xl p-3 sm:p-4 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-accent/15 text-accent font-black text-sm sm:text-base flex items-center justify-center tabular-nums shrink-0">
                 {data.me.rank ? `#${data.me.rank}` : '—'}
               </div>
@@ -649,7 +649,7 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
                       ? 'Kamu belum punya XP di kategori ini minggu ini'
                       : 'Kamu belum punya XP di kategori ini'}
                 </div>
-                <div className="text-[11px] sm:text-xs text-muted">
+                <div className="text-[11px] sm:text-xs text-muted leading-snug">
                   {data.me.rank === 1
                     ? 'Luar biasa! Kamu berada di puncak klasemen 🎉'
                     : data.me.pointsToNext !== null && data.me.rank
@@ -661,10 +661,10 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
 
             <div className="flex items-center gap-2 shrink-0">
               <div className="text-right">
-                <div className="text-base sm:text-lg font-black text-accent tabular-nums leading-none">
+                <div className="text-sm sm:text-lg font-black text-accent tabular-nums leading-none whitespace-nowrap">
                   {data.me.score.toLocaleString('id-ID')} {unit}
                 </div>
-                <div className="text-[10px] text-muted mt-0.5 tabular-nums">
+                <div className="text-[10px] text-muted mt-0.5 tabular-nums whitespace-nowrap">
                   {period === 'weekly'
                     ? `${data.me.sessionsCount} sesi`
                     : `${data.me.masteredCount} hafal kuat`}

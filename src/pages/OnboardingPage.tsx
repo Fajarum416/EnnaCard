@@ -52,8 +52,8 @@ export default function OnboardingPage() {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Ukuran gambar maksimal 5 MB.', 'error')
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('Ukuran gambar maksimal 15 MB.', 'error')
       return
     }
     setPendingAvatarFile(file)

@@ -38,17 +38,22 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
 
+  const isCroppingAvatar = pendingAvatarFile !== null
+
   useEffect(() => {
-    if (!editModalOpen && !prefModalOpen) return
+    if ((!editModalOpen && !prefModalOpen) || isCroppingAvatar) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (editModalOpen && !saving) setEditModalOpen(false)
+        if (editModalOpen && !saving) {
+          setPendingAvatarFile(null)
+          setEditModalOpen(false)
+        }
         if (prefModalOpen && !savingPref) setPrefModalOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [editModalOpen, saving, prefModalOpen, savingPref])
+  }, [editModalOpen, saving, prefModalOpen, savingPref, isCroppingAvatar])
 
   if (!user) return <Navigate to="/" replace />
 
@@ -66,9 +71,16 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
     : '-'
 
   const openEditor = () => {
+    setPendingAvatarFile(null)
     setDraftName(fullName)
     setDraftAvatar(avatarUrl)
     setEditModalOpen(true)
+  }
+
+  const closeEditor = () => {
+    if (saving) return
+    setPendingAvatarFile(null)
+    setEditModalOpen(false)
   }
 
   const openPrefEditor = () => {
@@ -117,8 +129,8 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      showToast('Ukuran gambar maksimal 5 MB.', 'error')
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('Ukuran gambar maksimal 15 MB.', 'error')
       return
     }
     setPendingAvatarFile(file)
@@ -169,7 +181,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
             className="relative group w-12 h-12 sm:w-[72px] sm:h-[72px] shrink-0 cursor-pointer"
           >
             <span className="block w-full h-full rounded-full overflow-hidden ring-2 ring-line group-hover:ring-accent transition-all">
-              <img alt={fullName} className="w-full h-full object-cover" src={avatarUrl} />
+              <img alt={fullName} referrerPolicy="no-referrer" className="w-full h-full object-cover" src={avatarUrl} />
             </span>
             {/* Badge edit di luar lingkaran agar selalu terlihat (juga di layar sentuh) */}
             <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-accent text-white flex items-center justify-center shadow-md ring-2 ring-panel">
@@ -349,14 +361,14 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
         </dl>
       </div>
 
-      {/* Modal Edit Nama & Avatar */}
-      <dialog id="edit_profile_modal" className={`modal ${editModalOpen ? 'modal-open' : ''}`}>
+      {/* Modal Edit Nama & Avatar (disembunyikan sementara saat modal crop foto aktif agar tampil bergantian) */}
+      <dialog id="edit_profile_modal" className={`modal ${editModalOpen && !isCroppingAvatar ? 'modal-open' : ''}`}>
         <div className="modal-box bg-panel border border-line text-ink max-w-md p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-line pb-2.5">
             <h3 className="font-bold text-base text-ink m-0">Edit Profil</h3>
             <button
               type="button"
-              onClick={() => !saving && setEditModalOpen(false)}
+              onClick={closeEditor}
               aria-label="Tutup"
               className="btn btn-xs btn-ghost btn-circle text-muted hover:text-ink"
             >
@@ -368,7 +380,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
             {/* Avatar Picker */}
             <div className="flex items-center gap-3.5">
               <div className="w-14 h-14 rounded-full overflow-hidden ring-2 ring-accent/40 shrink-0 bg-bg">
-                <img src={draftAvatar || avatarUrl} alt="Preview avatar" className="w-full h-full object-cover" />
+                <img src={draftAvatar || avatarUrl} alt="Preview avatar" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
               </div>
               <div className="flex-1 min-w-0 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -428,7 +440,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => setEditModalOpen(false)}
+                onClick={closeEditor}
                 className="btn btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-full px-4"
               >
                 Batal
@@ -446,11 +458,9 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
         <form
           method="dialog"
           className="modal-backdrop"
-          onClick={() => {
-            if (!saving) setEditModalOpen(false)
-          }}
+          onClick={closeEditor}
         >
-          <button>close</button>
+          <button type="button">close</button>
         </form>
       </dialog>
 
@@ -552,7 +562,7 @@ export default function Profile({ onDeleteAccount, onLogout }: ProfileProps) {
             if (!savingPref) setPrefModalOpen(false)
           }}
         >
-          <button>close</button>
+          <button type="button">close</button>
         </form>
       </dialog>
 

@@ -123,7 +123,7 @@ export function ImageCropModal({
   if (!file || !objectUrl) return null
 
   return (
-    <dialog className="modal modal-open z-[100]">
+    <dialog className="modal modal-open z-[1100]">
       <div className="modal-box bg-panel border border-line text-ink w-[calc(100%-1.5rem)] max-w-md p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2 min-w-0">
