@@ -147,9 +147,12 @@ function PodiumCard({
         </div>
         <div className="flex items-center justify-center gap-1 mt-0.5 flex-wrap">
           {showLeagueEmoji && (
-            <span className="text-[11px] leading-none" title={leagueMeta.label}>
-              {leagueMeta.emoji}
-            </span>
+            <img
+              src={leagueMeta.iconUrl}
+              alt={leagueMeta.label}
+              title={leagueMeta.label}
+              className="w-3.5 h-3.5 object-contain shrink-0"
+            />
           )}
           <span className="text-[10px] font-semibold text-muted">
             {formatLearningLevel(entry.learningLevel)}
@@ -467,12 +470,11 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
         const headerInner = (
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="w-10 h-10 rounded-xl bg-pill border border-line flex items-center justify-center text-2xl shrink-0"
-                aria-hidden="true"
-              >
-                {leagueMeta.emoji}
-              </span>
+              <img
+                src={leagueMeta.iconUrl}
+                alt={leagueMeta.label}
+                className="w-11 h-11 sm:w-12 sm:h-12 object-contain shrink-0"
+              />
               <div className="min-w-0 text-left">
                 <div className={`text-sm sm:text-base font-extrabold leading-tight truncate ${leagueMeta.accentClass}`}>
                   {leagueMeta.label}
@@ -548,9 +550,11 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="text-lg shrink-0" aria-hidden="true">
-                                {rmMeta.emoji}
-                              </span>
+                              <img
+                                src={rmMeta.iconUrl}
+                                alt={rmMeta.label}
+                                className="w-7 h-7 object-contain shrink-0"
+                              />
                               <div className="min-w-0">
                                 <div className={`text-xs sm:text-sm font-bold leading-tight truncate ${rmMeta.accentClass}`}>
                                   {rmMeta.label} — Ruang #{room.roomNumber}
@@ -638,7 +642,7 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
         ) : !data.me.rank && data.me.score === 0 ? null : (
           <div className="bg-panel border-2 border-accent/35 rounded-2xl p-3 sm:p-4 shadow-xs flex items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-accent/15 text-accent font-black text-sm sm:text-base flex items-center justify-center tabular-nums shrink-0">
+              <div className="text-accent font-black text-xl sm:text-2xl tabular-nums shrink-0 min-w-[2.25rem] text-center">
                 {data.me.rank ? `#${data.me.rank}` : '—'}
               </div>
               <div className="min-w-0">
@@ -790,16 +794,21 @@ export default function Leaderboard({ onLogin }: { onLogin?: () => void }) {
                               </span>
                             )}
                           </div>
-                          <div className="text-[10px] sm:text-[11px] text-muted truncate">
+                          <div className="text-[10px] sm:text-[11px] text-muted truncate flex items-center gap-1">
                             {scope === 'global' && (
-                              <span className="mr-1" title={entryLeague.label}>
-                                {entryLeague.emoji}
-                              </span>
+                              <img
+                                src={entryLeague.iconUrl}
+                                alt={entryLeague.label}
+                                title={entryLeague.label}
+                                className="w-3.5 h-3.5 object-contain shrink-0"
+                              />
                             )}
-                            {formatLearningLevel(entry.learningLevel)} ·{' '}
-                            {period === 'weekly'
-                              ? `${entry.sessionsCount} sesi`
-                              : `${entry.masteredCount} hafal kuat`}
+                            <span className="truncate">
+                              {formatLearningLevel(entry.learningLevel)} ·{' '}
+                              {period === 'weekly'
+                                ? `${entry.sessionsCount} sesi`
+                                : `${entry.masteredCount} hafal kuat`}
+                            </span>
                           </div>
                         </div>
                       </div>

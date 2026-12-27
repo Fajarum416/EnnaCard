@@ -43,25 +43,25 @@ const MODULE_XP_ROWS = [
 
 const LEAGUE_TIERS = [
   {
-    emoji: '🥉',
+    iconUrl: '/bronze-svg.svg',
     name: 'Bronze',
     desc: 'Tempat awal saat kamu baru mulai. Di sini tidak bisa turun tingkat.',
     accent: 'border-amber-700/40 bg-amber-700/5',
   },
   {
-    emoji: '🥈',
+    iconUrl: '/silver.svg',
     name: 'Silver',
     desc: 'Untukmu yang mulai rajin dan berhasil naik dari Bronze.',
     accent: 'border-slate-400/40 bg-slate-400/5',
   },
   {
-    emoji: '🥇',
+    iconUrl: '/gold.svg',
     name: 'Gold',
     desc: 'Untukmu yang aktif hampir setiap minggu dan konsisten belajar.',
     accent: 'border-amber-400/50 bg-amber-400/10',
   },
   {
-    emoji: '💎',
+    iconUrl: '/diamond.svg',
     name: 'Diamond',
     desc: 'Tingkat tertinggi! Kumpulan mereka yang paling rajin dan konsisten.',
     accent: 'border-sky-400/50 bg-sky-400/10',
@@ -395,7 +395,11 @@ export default function LeaderboardGuide() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {LEAGUE_TIERS.map((tier) => (
             <div key={tier.name} className={`rounded-xl border p-3 space-y-1 text-center ${tier.accent}`}>
-              <div className="text-2xl leading-none" aria-hidden="true">{tier.emoji}</div>
+              <img
+                src={tier.iconUrl}
+                alt={`Liga ${tier.name}`}
+                className="w-8 h-8 sm:w-9 sm:h-9 mx-auto object-contain"
+              />
               <div className="text-xs font-extrabold text-ink">{tier.name}</div>
               <p className="text-[10px] sm:text-[11px] text-muted m-0 leading-snug">{tier.desc}</p>
             </div>
