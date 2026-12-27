@@ -212,8 +212,13 @@ export default function LeaderboardProfileModal({
                 )}
               </div>
               <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                <span className={`badge badge-soft ${leagueMeta.badgeClass} badge-xs font-bold`}>
-                  {leagueMeta.emoji} {leagueMeta.label}
+                <span className={`badge badge-soft ${leagueMeta.badgeClass} badge-xs font-bold gap-1`}>
+                  <img
+                    src={leagueMeta.iconUrl}
+                    alt={leagueMeta.label}
+                    className="w-3.5 h-3.5 object-contain shrink-0"
+                  />
+                  <span>{leagueMeta.label}</span>
                 </span>
                 <span className="text-[11px] font-semibold text-muted">
                   {formatLearningLevel(profile?.learningLevel ?? entry.learningLevel)}

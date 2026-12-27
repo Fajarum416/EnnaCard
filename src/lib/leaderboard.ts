@@ -190,6 +190,7 @@ export function getLeagueMeta(tier: LeagueTier): {
   label: string
   shortLabel: string
   emoji: string
+  iconUrl: string
   badgeClass: string
   accentClass: string
 } {
@@ -199,6 +200,7 @@ export function getLeagueMeta(tier: LeagueTier): {
         label: 'Diamond League',
         shortLabel: 'Diamond',
         emoji: '💎',
+        iconUrl: '/diamond.svg',
         badgeClass: 'badge-info',
         accentClass: 'text-sky-400',
       }
@@ -207,6 +209,7 @@ export function getLeagueMeta(tier: LeagueTier): {
         label: 'Gold League',
         shortLabel: 'Gold',
         emoji: '🥇',
+        iconUrl: '/gold.svg',
         badgeClass: 'badge-warning',
         accentClass: 'text-amber-500',
       }
@@ -215,6 +218,7 @@ export function getLeagueMeta(tier: LeagueTier): {
         label: 'Silver League',
         shortLabel: 'Silver',
         emoji: '🥈',
+        iconUrl: '/silver.svg',
         badgeClass: 'badge-neutral',
         accentClass: 'text-slate-400',
       }
@@ -223,6 +227,7 @@ export function getLeagueMeta(tier: LeagueTier): {
         label: 'Bronze League',
         shortLabel: 'Bronze',
         emoji: '🥉',
+        iconUrl: '/bronze-svg.svg',
         badgeClass: 'badge-warning',
         accentClass: 'text-amber-700 dark:text-amber-500',
       }
