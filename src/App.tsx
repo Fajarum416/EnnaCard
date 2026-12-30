@@ -438,7 +438,7 @@ function AppContent() {
         className={`sticky top-0 z-50 w-full transition-all duration-200 ${
           scrolled
             ? 'bg-panel sm:bg-panel/90 sm:backdrop-blur-md shadow-sm'
-            : 'bg-panel border-b border-line/60 sm:bg-transparent sm:border-b-0'
+            : 'bg-panel sm:bg-transparent'
         }`}
       >
         <div className="navbar bg-transparent w-full px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px] py-3 sm:py-3.5 md:py-4 justify-between">
@@ -453,9 +453,9 @@ function AppContent() {
             </NavLink>
           </div>
 
-          {/* Navbar End: Desktop Megamenu + Profile (sm:flex) & Mobile Hamburger Button (sm:hidden) */}
-          <div className="navbar-end w-auto gap-2 sm:gap-3">
-            {/* Mobile Admin / Progres Icon Button on Navbar */}
+          {/* Navbar End: Desktop Megamenu + Profile (sm:flex) & Mobile Quick Buttons (sm:hidden) */}
+          <div className="navbar-end w-auto gap-1 sm:gap-3">
+            {/* Mobile Admin Icon Button on Navbar */}
             {role === 'admin' && (
               <NavLink
                 to="/admin"
@@ -463,7 +463,7 @@ function AppContent() {
                 title="Admin"
                 aria-label="Admin"
                 className={({ isActive }) =>
-                  `sm:hidden inline-flex items-center justify-center p-1.5 no-underline transition-colors ${
+                  `sm:hidden inline-flex items-center justify-center p-2 min-w-9 min-h-9 rounded-lg no-underline transition-colors ${
                     isActive ? 'text-accent' : 'text-amber-500 hover:text-amber-600 dark:text-amber-400'
                   }`
                 }
@@ -473,13 +473,36 @@ function AppContent() {
                 </svg>
               </NavLink>
             )}
+            {/* Mobile Leaderboard Icon Button */}
+            {user && (
+              <NavLink
+                to="/leaderboard"
+                onClick={(e) => handleGuardedNavClick(e, '/leaderboard')}
+                title="Papan Peringkat"
+                aria-label="Papan Peringkat"
+                className={({ isActive }) =>
+                  `sm:hidden inline-flex items-center justify-center p-2 min-w-9 min-h-9 rounded-lg no-underline transition-colors ${
+                    isActive ? 'text-accent' : 'text-amber-500 hover:text-amber-600 dark:text-amber-400'
+                  }`
+                }
+              >
+                <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+                  <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+                  <path d="M4 22h16" />
+                  <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+                  <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+                  <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+                </svg>
+              </NavLink>
+            )}
             {/* Mobile Mute / SFX Toggle Button */}
             <button
               type="button"
               onClick={toggleSfx}
               aria-label={sfxEnabled ? 'Matikan Efek Suara Quiz' : 'Aktifkan Efek Suara Quiz'}
               title={sfxEnabled ? 'Efek Suara Aktif (Ketuk untuk Mute)' : 'Efek Suara Mati (Mute)'}
-              className={`sm:hidden inline-flex items-center justify-center p-1.5 transition-colors cursor-pointer ${
+              className={`sm:hidden inline-flex items-center justify-center p-2 min-w-9 min-h-9 rounded-lg transition-colors cursor-pointer ${
                 sfxEnabled ? 'text-ink hover:text-accent' : 'text-muted hover:text-ink'
               }`}
             >
@@ -500,7 +523,7 @@ function AppContent() {
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Ganti ke Mode Terang' : 'Ganti ke Mode Gelap'}
               title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
-              className="sm:hidden inline-flex items-center justify-center p-1.5 text-ink hover:text-accent transition-colors cursor-pointer"
+              className="sm:hidden inline-flex items-center justify-center p-2 min-w-9 min-h-9 rounded-lg text-ink hover:text-accent transition-colors cursor-pointer"
             >
               {theme === 'dark' ? (
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.9">
@@ -1029,13 +1052,6 @@ function AppContent() {
             )}
             </div>
           </div>
-        </div>
-        <div
-          className={`w-full transition-all duration-300 ${
-            scrolled ? 'hidden sm:block px-0' : 'px-4 sm:px-6 md:px-12 lg:px-20 xl:px-[120px]'
-          }`}
-        >
-          <div className="h-0.5 w-full bg-ink/20" />
         </div>
       </header>
 

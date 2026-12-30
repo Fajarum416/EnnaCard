@@ -3,26 +3,12 @@ import { motion } from 'motion/react'
 import { formatLearningLevel } from '../lib/learningPreferences'
 import { TOTAL_CARDS } from '../lib/mastery'
 import {
-  DAILY_FULL_XP_CORRECT,
-  DAILY_MAX_BONUSES,
-  DAILY_MAX_FLASHCARD_XP,
-  DAILY_REDUCED_XP_CORRECT,
   fetchLeaderboardProfile,
   getLeaderboardInitials,
   getLeagueMeta,
   type LeaderboardEntry,
   type LeaderboardStudentProfile,
 } from '../lib/leaderboard'
-
-const WEEKDAY_LABELS = [
-  { dow: 1, short: 'Sen' },
-  { dow: 2, short: 'Sel' },
-  { dow: 3, short: 'Rab' },
-  { dow: 4, short: 'Kam' },
-  { dow: 5, short: 'Jum' },
-  { dow: 6, short: 'Sab' },
-  { dow: 7, short: 'Min' },
-]
 
 function getRankRingClass(rank: number, isMe: boolean): string {
   if (rank === 1) return 'ring-amber-400'
@@ -169,13 +155,8 @@ export default function LeaderboardProfileModal({
     ? Math.min(100, Math.round((profile.mastery.kanjiMastered / profile.mastery.kanjiLearned) * 100))
     : null
 
-  const activeDowSet = new Set(profile?.activeDaysThisWeek ?? [])
-
   const ringClass = getRankRingClass(entry.rank, profile?.isMe ?? entry.isMe)
   const leagueMeta = getLeagueMeta(profile?.leagueTier ?? entry.leagueTier)
-  const todayCorrect = profile?.todayCorrect ?? 0
-  const todayFlashcardXp = profile?.todayFlashcardXp ?? 0
-  const todayBonuses = profile?.todayBonuses ?? 0
 
   return (
     <motion.dialog
@@ -349,94 +330,7 @@ export default function LeaderboardProfileModal({
               </div>
             </div>
 
-            {/* 2. Konsistensi & Disiplin FSRS Tepat Waktu */}
-            <div className="bg-bg/70 border border-line rounded-xl p-3 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-bold text-ink">Konsistensi & Disiplin FSRS</span>
-                {profile.fsrs.isOnTime ? (
-                  <span className="badge badge-soft badge-success badge-xs font-bold">
-                    ✓ Tepat Waktu (0 tunggakan)
-                  </span>
-                ) : profile.fsrs.totalDue > 0 ? (
-                  <span className="badge badge-soft badge-error badge-xs font-bold tabular-nums">
-                    {profile.fsrs.totalDue} kartu menunggu review
-                  </span>
-                ) : (
-                  <span className="badge badge-soft badge-neutral badge-xs font-semibold">
-                    Belum ada jadwal FSRS
-                  </span>
-                )}
-              </div>
-
-              {/* 7-day Mini Calendar (Sen-Min WIB) */}
-              <div className="grid grid-cols-7 gap-1">
-                {WEEKDAY_LABELS.map(({ dow, short }) => {
-                  const isActive = activeDowSet.has(dow)
-                  const isToday = dow === profile.todayIsoDow
-                  return (
-                    <div
-                      key={dow}
-                      className={`flex flex-col items-center justify-center py-1.5 rounded-lg border text-[10px] font-bold transition-colors ${
-                        isActive
-                          ? 'bg-accent/15 border-accent/50 text-accent'
-                          : isToday
-                            ? 'bg-pill border-ink/30 text-ink'
-                            : 'bg-panel border-line/60 text-muted'
-                      }`}
-                    >
-                      <span>{short}</span>
-                      <span className="text-[11px] leading-none mt-0.5" aria-hidden="true">
-                        {isActive ? '✓' : '·'}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Rincian Bonus Hari Aktif, Tuntas Ulangan Terkunci & Kuota Terpisah */}
-              <div className="flex items-center justify-between gap-2 text-[11px] text-muted pt-1 border-t border-line/60 flex-wrap">
-                <span>
-                  Bonus hari aktif:{' '}
-                  <strong className="text-ink tabular-nums">
-                    +{profile.weeklyConsistencyXp} XP
-                  </strong>{' '}
-                  ({profile.activeDaysThisWeek.length} hari)
-                </span>
-                <span>
-                  Bonus tuntas ulangan:{' '}
-                  <strong className={profile.weeklyOnTimeBonusXp > 0 ? 'text-good tabular-nums' : 'text-muted tabular-nums'}>
-                    +{profile.weeklyOnTimeBonusXp} XP
-                  </strong>
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 text-[11px] text-muted flex-wrap">
-                <span>
-                  Quiz/Kana:{' '}
-                  <strong className="text-ink tabular-nums">
-                    {todayCorrect}/{DAILY_FULL_XP_CORRECT} benar
-                  </strong>{' '}
-                  · Bonus{' '}
-                  <strong className="text-ink tabular-nums">
-                    {todayBonuses}/{DAILY_MAX_BONUSES}
-                  </strong>
-                </span>
-                <span>
-                  Flashcard:{' '}
-                  <strong className="text-ink tabular-nums">
-                    {todayFlashcardXp}/{DAILY_MAX_FLASHCARD_XP} XP
-                  </strong>
-                </span>
-              </div>
-
-              {todayCorrect >= DAILY_REDUCED_XP_CORRECT && (
-                <div className="text-[10px] font-semibold text-warning">
-                  Batas harian Quiz/Kana tercapai (progres FSRS tetap tersimpan normal!)
-                </div>
-              )}
-            </div>
-
-            {/* 3. Hafalan per Modul (hanya tampilkan modul yang sudah pernah dipelajari) */}
+            {/* 2. Hafalan per Modul (hanya tampilkan modul yang sudah pernah dipelajari) */}
             <div className="bg-bg/70 border border-line rounded-xl p-3 space-y-2.5">
               <div className="text-xs font-bold text-ink">Hafalan Kuat per Modul</div>
               {profile.mastery.hiraganaLearned > 0 && (

@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Navigate, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { DailyXpQuotaBars } from '../components/DailyXpQuotaCard'
 import { SlidingTabs } from '../components/Segmented'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../data/kana'
 import { fetchUserDetail } from '../lib/admin'
+import { computeDueSummary } from '../lib/fsrsReminder'
+import { fetchMyDailyXpStatus } from '../lib/leaderboard'
+import { fetchUserSessionDates } from '../lib/portalStats'
 import {
   ALL_LEARNING_MODULES,
   formatLearningLevel,
@@ -20,6 +24,26 @@ import { useVocabStore } from '../store/useVocabStore'
 import { useKanjiStore } from '../store/useKanjiStore'
 import { useContentStore } from '../store/useContentStore'
 import { type KanjiLevel } from '../data/kanji'
+
+const WEEKDAY_LABELS = [
+  { dow: 1, short: 'Sen' },
+  { dow: 2, short: 'Sel' },
+  { dow: 3, short: 'Rab' },
+  { dow: 4, short: 'Kam' },
+  { dow: 5, short: 'Jum' },
+  { dow: 6, short: 'Sab' },
+  { dow: 7, short: 'Min' },
+]
+
+function getWibIsoDowAndWeekStart(now = new Date()): { todayDow: number; weekStartMs: number } {
+  const wibStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })
+  const [y, m, d] = wibStr.split('-').map(Number)
+  const utcDate = new Date(Date.UTC(y, m - 1, d))
+  const jsDay = utcDate.getUTCDay()
+  const todayDow = jsDay === 0 ? 7 : jsDay
+  const weekStartMs = Date.UTC(y, m - 1, d - (todayDow - 1))
+  return { todayDow, weekStartMs }
+}
 
 const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: string }> = {
   none: {
@@ -64,6 +88,8 @@ export default function UserDashboard() {
   const [progress, setProgress] = useState<Map<string, ProgressRow>>(new Map())
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [activeDaysThisWeek, setActiveDaysThisWeek] = useState<number[]>([])
+  const [dailyXp, setDailyXp] = useState<{ todayCorrect: number; todayFlashcardXp: number; todayBonuses: number } | null>(null)
   const [mainTab, setMainTab] = useState<'kana' | 'vocab' | 'kanji'>(() =>
     showKanaTab ? 'kana' : showVocabTab ? 'vocab' : 'kanji',
   )
@@ -144,7 +170,29 @@ export default function UserDashboard() {
   }
 
   useEffect(() => {
-    if (user) void load()
+    if (!user) return
+    void load()
+    let active = true
+    const { weekStartMs } = getWibIsoDowAndWeekStart()
+    void Promise.all([fetchUserSessionDates(user.id), fetchMyDailyXpStatus()]).then(
+      ([dates, xpStatus]) => {
+        if (!active) return
+        const dowSet = new Set<number>()
+        for (const raw of dates) {
+          const ms = Date.parse(raw.length === 10 ? `${raw}T00:00:00Z` : raw)
+          if (!Number.isFinite(ms)) continue
+          const diffDays = Math.floor((ms - weekStartMs) / 86_400_000)
+          if (diffDays >= 0 && diffDays < 7) {
+            dowSet.add(diffDays + 1)
+          }
+        }
+        setActiveDaysThisWeek(Array.from(dowSet).sort((a, b) => a - b))
+        setDailyXp(xpStatus)
+      },
+    )
+    return () => {
+      active = false
+    }
   }, [user?.id])
 
   if (authLoading) {
@@ -338,7 +386,7 @@ export default function UserDashboard() {
       )}
 
       {/* Progress Summary Header */}
-      <div className="bg-panel border border-line rounded-xl p-3.5 sm:p-4 mb-4">
+      <div className="bg-panel border border-line rounded-xl p-3 sm:p-3.5 mb-2.5 sm:mb-3">
         <div className="flex justify-between items-center flex-wrap gap-2">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-line shrink-0">
@@ -430,6 +478,94 @@ export default function UserDashboard() {
         </div>
       </div>
 
+      {/* Konsistensi & Disiplin FSRS (dipindahkan dari modal profil Papan Peringkat) */}
+      {(() => {
+        const dueSummary = computeDueSummary({
+          kanaStats: localStats,
+          vocabStats,
+          kanjiStats,
+          vocabChapters,
+          kanjiChapters,
+          enabledModules,
+        })
+        const { todayDow } = getWibIsoDowAndWeekStart()
+        const activeDowSet = new Set(activeDaysThisWeek)
+        const todayCorrect = dailyXp?.todayCorrect ?? 0
+        const todayBonuses = dailyXp?.todayBonuses ?? 0
+        const todayFlashcardXp = dailyXp?.todayFlashcardXp ?? 0
+        const hasAnyFsrs =
+          Object.keys(localStats).length > 0 ||
+          Object.keys(vocabStats).length > 0 ||
+          Object.keys(kanjiStats).length > 0
+
+        return (
+          <div className="bg-panel border border-line rounded-xl p-3 sm:p-3.5 mb-2.5 sm:mb-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs sm:text-sm font-bold text-ink">Konsistensi &amp; Disiplin FSRS</span>
+              {dueSummary.totalDue === 0 && hasAnyFsrs ? (
+                <span className="badge badge-soft badge-success badge-xs font-bold">
+                  ✓ Tepat Waktu (0 tunggakan)
+                </span>
+              ) : dueSummary.totalDue > 0 ? (
+                <span className="badge badge-soft badge-error badge-xs font-bold tabular-nums">
+                  {dueSummary.totalDue} kartu menunggu review
+                </span>
+              ) : (
+                <span className="badge badge-soft badge-neutral badge-xs font-semibold">
+                  Belum ada jadwal FSRS
+                </span>
+              )}
+            </div>
+
+            {/* 7-day Mini Calendar (Sen-Min WIB) */}
+            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+              {WEEKDAY_LABELS.map(({ dow, short }) => {
+                const isActive = activeDowSet.has(dow)
+                const isToday = dow === todayDow
+                return (
+                  <div
+                    key={dow}
+                    className={`flex flex-col items-center justify-center py-1.5 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-colors ${
+                      isActive
+                        ? 'bg-accent/15 border-accent/50 text-accent'
+                        : isToday
+                          ? 'bg-pill border-ink/30 text-ink'
+                          : 'bg-bg/60 border-line/60 text-muted'
+                    }`}
+                  >
+                    <span>{short}</span>
+                    <span className="text-[11px] leading-none mt-0.5" aria-hidden="true">
+                      {isActive ? '✓' : '·'}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="pt-2 border-t border-line/60 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-muted flex-wrap">
+                <span>
+                  Hari aktif minggu ini:{' '}
+                  <strong className="text-ink tabular-nums">
+                    {activeDaysThisWeek.length} hari
+                  </strong>{' '}
+                  (maks. +{activeDaysThisWeek.length * 10} XP hadir)
+                </span>
+                <span className="text-[10.5px]">Reset 00:00 WIB</span>
+              </div>
+
+              <DailyXpQuotaBars
+                status={{
+                  todayCorrect,
+                  todayFlashcardXp,
+                  todayBonuses,
+                }}
+              />
+            </div>
+          </div>
+        )
+      })()}
+
       {loading ? (
         <div className="flex flex-col items-center justify-center min-h-[260px] sm:min-h-[320px] gap-3 text-muted text-[13px]">
           <span className="loading loading-spinner loading-xl text-accent" />
@@ -442,7 +578,7 @@ export default function UserDashboard() {
             ariaLabel="Kategori Analitik"
             value={mainTab}
             onChange={setMainTab}
-            className={`grid ${mainTabGridClass} gap-1 bg-pill border border-line rounded-xl p-1 mb-4`}
+            className={`grid ${mainTabGridClass} gap-1 bg-pill border border-line rounded-xl p-1 mb-2.5 sm:mb-3`}
             indicatorClassName="bg-panel rounded-lg shadow-sm"
             buttonClassName="py-2 px-2 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-center"
             activeButtonClassName="text-accent"
@@ -461,7 +597,7 @@ export default function UserDashboard() {
               >
               {/* KANA ANALYTICS VIEW */}
           {/* Heatmap Section */}
-          <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 mb-4 shadow-sm">
+          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 mb-2.5 sm:mb-3 shadow-sm">
             <div className="flex justify-between items-start sm:items-center flex-nowrap gap-2 sm:gap-3 mb-3">
               <div className="min-w-0">
                 <h3 className="m-0 text-sm sm:text-base font-semibold text-ink">Heatmap Hafalan Karakter</h3>
@@ -569,7 +705,7 @@ export default function UserDashboard() {
               >
               {/* VOCABULARY ANALYTICS VIEW */}
           {/* SRS Distribution Overview */}
-          <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
+          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
             <h3 className="text-sm sm:text-base font-semibold text-ink mb-0.5">Distribusi Tingkat Hafalan Kosakata</h3>
             <p className="text-[11px] leading-snug text-muted mb-2.5">
               Pengelompokan kosakata berdasarkan seberapa kuat ingatan Anda.
@@ -615,7 +751,7 @@ export default function UserDashboard() {
           </div>
 
           {/* Weak Words / Needs Review Section */}
-          <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
+          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
             <div className="flex items-center justify-between gap-3 mb-2.5">
               <div>
                 <h3 className="text-sm sm:text-base font-semibold text-ink">
@@ -693,7 +829,7 @@ export default function UserDashboard() {
           </div>
 
           {/* Chapters Progress per Level */}
-          <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2.5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
               <div>
                 <h3 className="text-sm sm:text-base font-semibold text-ink">Progres Kosakata per Bab</h3>
@@ -793,7 +929,7 @@ export default function UserDashboard() {
                 className="space-y-4"
               >
               {/* KANJI ANALYTICS VIEW */}
-            <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
+            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
               <h3 className="text-sm sm:text-base font-semibold text-ink mb-0.5">Distribusi Tingkat Hafalan Kanji</h3>
               <p className="text-[11px] leading-snug text-muted mb-2.5">
                 Pengelompokan Kanji berdasarkan seberapa kuat ingatan Anda.
@@ -839,7 +975,7 @@ export default function UserDashboard() {
             </div>
 
             {/* Weak Kanji / Needs Review Section */}
-            <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm">
+            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
               <div className="flex items-center justify-between gap-3 mb-2.5">
                 <div>
                   <h3 className="text-sm sm:text-base font-semibold text-ink">
@@ -917,7 +1053,7 @@ export default function UserDashboard() {
             </div>
 
             {/* Kanji Chapters Progress per Level */}
-            <div className="bg-panel border border-line rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2.5">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 <div>
                   <h3 className="text-sm sm:text-base font-semibold text-ink">Progres Kanji per Bab</h3>

@@ -100,8 +100,8 @@ Tersedia level **JLPT N5** dan **JLPT N4**, masing-masing dibagi per bab. Di dal
 Tersedia level **JLPT N5**, **JLPT N4**, dan **JFT / Kerja**, masing-masing dibagi per bab:
 1. **Mode Flashcard (FSRS):** Kartu bolak-balik lengkap dengan *onyomi*, *kunyomi*, arti, contoh kata, serta gambar ilustrasi (jika tersedia).
 2. **Mode Quiz 3 Tahap:**
-   - **Tahap 1 — Pencocokan (*Match*):** Menarik (*drag-and-drop*) pasangan Kanji dengan arti/bacaannya.
-   - **Tahap 2 — Pilihan Ganda (*Choice*):** Memilih arti atau bacaan yang tepat; ukuran teks Kanji otomatis mengecil bila teks panjang agar tidak terpotong ke bawah.
+   - **Tahap 1 — Pencocokan (*Match*):** Menarik (*drag-and-drop*) pasangan Kanji dengan arti/gambarnya (tanpa bocoran *onyomi*/*kunyomi* di bawah kanji agar menguji ingatan secara objektif).
+   - **Tahap 2 — Pilihan Ganda (*Choice*):** Memilih arti atau bacaan yang tepat; ukuran teks Kanji otomatis mengecil bila teks panjang agar tidak terpotong ke bawah. Animasi geser & goyang kartu memiliki ruang napas kiri-kanan agar tidak terpotong di tepi layar.
    - **Tahap 3 — Merangkai Kata Majemuk (*Compound*):** Menyusun gabungan Kanji menjadi kata yang benar.
    - Di layar HP, indikator tahap menampilkan **tahap aktif secara penuh** sejajar papan agar tampilan ringkas dan bebas kedipan scrollbar.
 
@@ -113,7 +113,9 @@ EnnaCard menggunakan algoritma **FSRS (Free Spaced Repetition Scheduler)**:
 
 ### 3.6 Dashboard Progres (`/dashboard`) & Profil (`/profile`)
 - **Dashboard (`/dashboard`):** Menampilkan statistik ringkas, grafik/persentase hafalan per modul, dan riwayat sesi latihan.
-- **Profil (`/profile`):** Mengubah nama tampilan, foto profil (dilengkapi crop gambar), nama guru/pembimbing, preferensi modul aktif di Dock, preferensi tampilan, tombol **Keluar Akun**, serta opsi **Hapus Akun**.
+- **Profil (`/profile`):** Mengubah nama tampilan, foto profil (batas unggah maks. **15 MB**, dikompres otomatis ke WebP `256×256` melalui modal crop), nama guru/pembimbing, preferensi modul aktif di Dock, preferensi tampilan, tombol **Keluar Akun**, serta opsi **Hapus Akun**.
+  - Modal **Edit Profil** dan modal **Atur Foto Profil (Crop)** tampil **bergantian** (`z-[1100]`) agar tidak saling menimpa di semua ukuran layar.
+  - Penyimpanan profil memprioritaskan tabel utama `public.profiles` terlebih dahulu agar perubahan nama dan avatar selalu tersimpan konsisten.
 
 ---
 
@@ -127,7 +129,11 @@ Halaman Papan Peringkat berada di **`/leaderboard`** dan halaman panduannya di *
   - **🏟️ Liga:** Kelas kecil mingguan (maks. 25 orang) untuk naik/turun tingkat tiap Senin `00:00 WIB`.
   - **🌍 Minggu Ini:** Peringkat seluruh peserta minggu ini (bisa difilter per **Modul** dan per **Level**).
   - **🏆 Total XP:** Akumulasi seluruh XP sejak hari pertama belajar (tidak pernah diulang ke nol dan tidak pernah berkurang).
-- **4 Tingkatan Liga:** `🥉 Bronze` → `🥈 Silver` → `🥇 Gold` → `💎 Diamond`.
+- **4 Tingkatan Liga (Ikon Medali SVG):** `Bronze` (`/bronze-svg.svg`) → `Silver` (`/silver.svg`) → `Gold` (`/gold.svg`) → `Diamond` (`/diamond.svg`).
+- **Tampilan & Navigasi Modern:**
+  - **Accordion Ruangan Liga:** Klik kartu Liga untuk membuka daftar ruangan lain ke bawah dan mengintip peringkatnya (tidak memengaruhi nilai). Saat berpindah tab (`Minggu Ini` / `Total XP`) lalu kembali ke **Liga**, ruangan otomatis di-reset ke ruangan milikmu sendiri.
+  - **Loading Skeleton:** Halaman Leaderboard (`Liga`, `Minggu Ini`, `Total XP`) dan modal profil menggunakan **DaisyUI `skeleton`** dengan animasi shimmer kustom yang halus di tema terang maupun gelap.
+  - **Banner Posisimu Responsif:** Nomor peringkat tampil langsung tanpa kotak dan angka XP + jumlah sesi/hafal tetap rapi di sisi kanan bahkan pada layar kecil.
 
 ### 4.2 Perhitungan XP per Pelajaran
 
@@ -256,4 +262,4 @@ Pastikan migrasi berikut sudah dijalankan berurutan di **Supabase SQL Editor** u
 
 ---
 
-*Dokumentasi ini disusun berdasarkan kondisi kode terbaru pada branch `develop`.*
+*Dokumentasi ini disusun berdasarkan kondisi kode terbaru pada branch `develop` (termasuk pembaruan UI Leaderboard, medali SVG liga, modal crop profil bergantian, dan perbaikan Quiz Kanji).*

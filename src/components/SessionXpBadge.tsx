@@ -86,39 +86,101 @@ export function SessionXpBadge({
         </Link>
       </div>
 
-      {dailyStatus && (
-        <div className="text-[10px] sm:text-[11px] text-muted tabular-nums text-center">
-          {isFlashcard ? (
-            dailyStatus.todayFlashcardXp >= DAILY_MAX_FLASHCARD_XP ? (
-              <span className="text-warning font-semibold">
-                Kuota Flashcard {DAILY_MAX_FLASHCARD_XP}/{DAILY_MAX_FLASHCARD_XP} XP penuh — FSRS tetap tersimpan &amp; kuota Quiz tetap utuh!
-              </span>
-            ) : (
-              <span>
-                Kuota Flashcard hari ini:{' '}
-                <strong>
-                  {dailyStatus.todayFlashcardXp}/{DAILY_MAX_FLASHCARD_XP} XP
-                </strong>{' '}
-                (terpisah dari kuota Quiz 50/100)
-              </span>
-            )
-          ) : dailyStatus.todayCorrect >= DAILY_REDUCED_XP_CORRECT ? (
-            <span className="text-warning font-semibold">
-              Batas XP harian {DAILY_REDUCED_XP_CORRECT}/{DAILY_REDUCED_XP_CORRECT} tercapai — progres FSRS tetap tersimpan!
-            </span>
-          ) : dailyStatus.todayCorrect >= DAILY_FULL_XP_CORRECT ? (
-            <span>
-              Kuota Quiz/Kana: <strong>{dailyStatus.todayCorrect}/{DAILY_REDUCED_XP_CORRECT}</strong> benar (mode 30% XP) · Bonus{' '}
-              {dailyStatus.todayBonuses}/{DAILY_MAX_BONUSES}
-            </span>
-          ) : (
-            <span>
-              Kuota Quiz/Kana: <strong>{dailyStatus.todayCorrect}/{DAILY_FULL_XP_CORRECT}</strong> benar (100% XP) · Bonus{' '}
-              {dailyStatus.todayBonuses}/{DAILY_MAX_BONUSES}
-            </span>
-          )}
-        </div>
-      )}
+      {dailyStatus && (() => {
+        const quizLeftFull = Math.max(0, DAILY_FULL_XP_CORRECT - dailyStatus.todayCorrect)
+        const quizLeftReduced = Math.max(0, DAILY_REDUCED_XP_CORRECT - dailyStatus.todayCorrect)
+        const bonusLeft = Math.max(0, DAILY_MAX_BONUSES - dailyStatus.todayBonuses)
+        const flashLeft = Math.max(0, DAILY_MAX_FLASHCARD_XP - dailyStatus.todayFlashcardXp)
+
+        if (isFlashcard) {
+          const pct = Math.min(100, (dailyStatus.todayFlashcardXp / DAILY_MAX_FLASHCARD_XP) * 100)
+          return (
+            <div className="w-full max-w-md pt-1 border-t border-warning/25 space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px] tabular-nums">
+                <span className="text-muted">
+                  {flashLeft === 0 ? (
+                    <span className="text-warning font-semibold">
+                      Kuota Flashcard penuh — FSRS tetap tersimpan!
+                    </span>
+                  ) : (
+                    <span>
+                      Sisa <strong className="text-ink">{flashLeft} XP</strong> Flashcard hari ini
+                    </span>
+                  )}
+                </span>
+                <strong className="text-ink shrink-0">
+                  {Math.min(dailyStatus.todayFlashcardXp, DAILY_MAX_FLASHCARD_XP)}/{DAILY_MAX_FLASHCARD_XP} XP
+                </strong>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-panel/70 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${flashLeft === 0 ? 'bg-ok' : 'bg-info'}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+            </div>
+          )
+        }
+
+        const isQuizFull = dailyStatus.todayCorrect >= DAILY_REDUCED_XP_CORRECT
+        const isQuizIn30 = !isQuizFull && dailyStatus.todayCorrect >= DAILY_FULL_XP_CORRECT
+        const quizPct = isQuizFull
+          ? 100
+          : isQuizIn30
+            ? ((dailyStatus.todayCorrect - DAILY_FULL_XP_CORRECT) / (DAILY_REDUCED_XP_CORRECT - DAILY_FULL_XP_CORRECT)) * 100
+            : (dailyStatus.todayCorrect / DAILY_FULL_XP_CORRECT) * 100
+        const bonusPct = Math.min(100, (dailyStatus.todayBonuses / DAILY_MAX_BONUSES) * 100)
+
+        return (
+          <div className="w-full max-w-md pt-1.5 border-t border-warning/25 grid grid-cols-2 gap-2.5 text-[10.5px] sm:text-[11px] tabular-nums">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-muted truncate">
+                  {isQuizFull
+                    ? 'Kuota habis'
+                    : isQuizIn30
+                      ? `Sisa ${quizLeftReduced} (30%)`
+                      : `Sisa ${quizLeftFull} (100%)`}
+                </span>
+                <strong className="text-ink shrink-0">
+                  {isQuizFull
+                    ? `${DAILY_REDUCED_XP_CORRECT}/${DAILY_REDUCED_XP_CORRECT}`
+                    : isQuizIn30
+                      ? `${dailyStatus.todayCorrect}/${DAILY_REDUCED_XP_CORRECT}`
+                      : `${dailyStatus.todayCorrect}/${DAILY_FULL_XP_CORRECT}`}
+                </strong>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-panel/70 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    isQuizFull ? 'bg-ok' : isQuizIn30 ? 'bg-warning' : 'bg-accent'
+                  }`}
+                  style={{ width: `${quizPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-muted truncate">
+                  {bonusLeft === 0 ? 'Bonus penuh' : `Sisa ${bonusLeft} bonus`}
+                </span>
+                <strong className="text-ink shrink-0">
+                  {Math.min(dailyStatus.todayBonuses, DAILY_MAX_BONUSES)}/{DAILY_MAX_BONUSES}
+                </strong>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-panel/70 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-300 ${
+                    bonusLeft === 0 ? 'bg-ok' : 'bg-amber-500'
+                  }`}
+                  style={{ width: `${bonusPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </motion.div>
   )
 }

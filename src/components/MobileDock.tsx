@@ -11,11 +11,13 @@ interface MobileDockProps {
 }
 
 /**
- * Menyembunyikan Bottom Dock saat membuka panel Admin atau sesi latihan isi Kana
- * (`/practice/hiragana` dan `/practice/katakana`) agar area mengetik lebih lega.
+ * Menyembunyikan Bottom Dock saat membuka panel Admin, sesi latihan isi Kana
+ * (`/practice/hiragana` & `/practice/katakana`), atau sesi Flashcard/Quiz per bab
+ * Kosakata & Kanji (`/vocab/:level/:chapter` & `/kanji/:level/:chapter`) agar area belajar lebih lega.
  */
 export function shouldHideMobileDock(pathname: string): boolean {
-  return pathname.startsWith('/admin') || pathname.startsWith('/practice/')
+  if (pathname.startsWith('/admin') || pathname.startsWith('/practice/')) return true
+  return /^\/(vocab|kanji)\/[^/]+\/[^/]+/.test(pathname)
 }
 
 export function isKanaDockActive(pathname: string): boolean {

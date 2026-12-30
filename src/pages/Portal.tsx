@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
+import { DailyXpQuotaCard } from "../components/DailyXpQuotaCard";
 import { useNowTick } from "../hooks/useNowTick";
 import { formatIntervalLabel } from "../lib/fsrs";
 import { ALL_LEARNING_MODULES, getDefaultKanjiLevel, getDefaultVocabLevel, isModuleEnabled } from "../lib/learningPreferences";
 import { streak } from "../lib/mastery";
 import { pickHomeSticker } from "../lib/stickers";
 import { useStickerStore } from "../store/useStickerStore";
-import { computePortalData, fetchUserSessionDates, getIndonesianGreeting } from "../lib/portalStats";
+import { computePortalData, fetchUserSessionDates } from "../lib/portalStats";
 import { supabaseEnabled } from "../lib/supabase";
-import { resolveDisplayName, useAuth } from "../store/useAuth";
+import { useAuth } from "../store/useAuth";
 import { useContentStore } from "../store/useContentStore";
 import { useKanjiStore } from "../store/useKanjiStore";
 import { useSelection } from "../store/useSelection";
@@ -96,8 +97,6 @@ export default function Portal({ onLogin }: PortalProps) {
     return streak(merged);
   }, [user, portal.localActiveDates, cloudDates]);
 
-  const greeting = getIndonesianGreeting();
-  const displayName = user ? resolveDisplayName(user, profile, "Pelajar") : null;
   const isNewLearner = portal.totals.totalLearned === 0;
   const showGuide = isNewLearner || guideOpen;
   const { dueSummary, modules, totals, nextStep, weakItems } = portal;
@@ -144,66 +143,50 @@ export default function Portal({ onLogin }: PortalProps) {
     enabledModules.length <= 1
       ? "grid-cols-1"
       : enabledModules.length === 2
-      ? "grid-cols-1 sm:grid-cols-2"
+      ? "grid-cols-2"
       : enabledModules.length === 3
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
+      ? "grid-cols-2 lg:grid-cols-3"
+      : "grid-cols-2 lg:grid-cols-4";
 
   return (
-    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="w-full space-y-3.5 sm:space-y-4">
-      {/* 1. Header Sapaan & Ringkasan Kilat */}
-      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2.5 sm:pb-3 border-b border-line">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl md:text-2xl font-extrabold text-ink tracking-tight m-0">{displayName ? `${greeting}, ${displayName}` : "Selamat Datang di EnnaCard"}</h1>
-          <p className="text-[11px] sm:text-xs text-muted mt-0.5 mb-0">
-            {isNewLearner
-              ? "Belajar Jepang secara offline, pilih materi sesukamu."
-              : dueSummary.totalDue > 0
-              ? `${dueSummary.totalDue} materi perlu diulang hari ini.`
-              : "Semua aman. Lanjutkan materi baru kapan saja."}
-          </p>
-        </div>
-
-        <div className="flex items-center flex-wrap gap-1.5 shrink-0">
-          {user && streakDays > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-panel border border-line text-[11px] sm:text-xs font-bold text-ink shadow-xs tabular-nums">
-              <span aria-hidden="true">🔥</span>
-              <span>{streakDays} hari</span>
-            </span>
-          )}
-          {user && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-panel border border-line text-[11px] sm:text-xs font-semibold text-ink shadow-xs tabular-nums">
-              <span className="w-1.5 h-1.5 rounded-full bg-ok shrink-0" />
-              <span>{totals.totalMastered} hafal kuat</span>
-            </span>
-          )}
-          {!isNewLearner && (
-            <button
-              type="button"
-              onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}
-              aria-expanded={guideOpen}
-              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
-                guideOpen ? "bg-accent/15 border-accent/40 text-accent" : "bg-pill hover:bg-pill-on border-line text-ink"
-              }`}
-            >
-              <span>? Info &amp; Panduan</span>
-            </button>
-          )}
-          {user && (
-            <Link
-              to="/leaderboard"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning/15 hover:bg-warning/25 border border-warning/40 text-[11px] sm:text-xs font-bold text-ink no-underline transition-colors"
-            >
-              <span aria-hidden="true">🏆</span>
-              <span>Peringkat</span>
-            </Link>
-          )}
-        </div>
+    <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="w-full space-y-2.5 sm:space-y-3">
+      {/* 1. Ringkasan Kilat */}
+      <section className={`${user && streakDays > 0 ? "flex" : "hidden sm:flex"} items-center justify-end flex-wrap gap-1.5`}>
+        {user && streakDays > 0 && (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-panel border border-line text-[11px] sm:text-xs font-bold text-ink shadow-xs tabular-nums">
+            <span aria-hidden="true">🔥</span>
+            <span>{streakDays} hari</span>
+          </span>
+        )}
+        {!isNewLearner && (
+          <button
+            type="button"
+            onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}
+            aria-expanded={guideOpen}
+            className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
+              guideOpen ? "bg-accent/15 border-accent/40 text-accent" : "bg-pill hover:bg-pill-on border-line text-ink"
+            }`}
+          >
+            <span>? Info &amp; Panduan</span>
+          </button>
+        )}
+        {user && (
+          <Link
+            to="/leaderboard"
+            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-warning/15 hover:bg-warning/25 border border-warning/40 text-[11px] sm:text-xs font-bold text-ink no-underline transition-colors"
+          >
+            <span aria-hidden="true">🏆</span>
+            <span>Peringkat</span>
+          </Link>
+        )}
       </section>
+
+      {/* Ringkasan Kuota XP & Bonus Harian (khusus siswa yang login) */}
+      <DailyXpQuotaCard dueCount={dueSummary.totalDue} />
 
       {/* 2. Hero Section: Progressive Onboarding (baru) vs Dual Action Cards (aktif) */}
       {isNewLearner ? (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
+        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="badge badge-soft badge-accent badge-xs font-bold">Mulai Cepat</span>
@@ -261,7 +244,7 @@ export default function Portal({ onLogin }: PortalProps) {
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
           {/* Kartu Kiri: Waktunya Ulang */}
-          <div className="lg:col-span-7 bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5">
+          <div className="lg:col-span-7 bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
             {dueSummary.totalDue > 0 && dueSummary.primaryTarget ? (
               <div className="flex items-stretch gap-3.5 sm:gap-4 flex-1">
                 {homeStickerUrl && (
@@ -361,7 +344,7 @@ export default function Portal({ onLogin }: PortalProps) {
           </div>
 
           {/* Kartu Kanan: Langkah Berikutnya (Cerdas, anti-buntu) */}
-          <div className="lg:col-span-5 bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5">
+          <div className="lg:col-span-5 bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
             {nextStep ? (
               <>
                 <div className="min-w-0">
@@ -410,7 +393,7 @@ export default function Portal({ onLogin }: PortalProps) {
 
       {/* Panduan Lengkap & Informasi Fitur (otomatis untuk pengguna baru, atau via ? Info & Panduan) */}
       {showGuide && (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-2.5">
+        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-xs space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-xs sm:text-sm font-bold text-ink m-0">Cara Belajar &amp; Fitur EnnaCard</h2>
             {!isNewLearner && (
@@ -470,27 +453,30 @@ export default function Portal({ onLogin }: PortalProps) {
         <div className={`grid ${moduleGridClass} gap-2.5 sm:gap-3`}>
           {/* Modul 1: Hiragana */}
           {isModuleEnabled(enabledModules, "hiragana") && (
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-ok/40 transition-colors">
+            <div className="relative bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2 sm:gap-2.5 hover:border-ok/40 transition-colors">
+              <Link to="/hiragana/flashcard" aria-label="Buka Hiragana" className="sm:hidden absolute inset-0 z-10 rounded-xl" />
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="hidden sm:flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-ok">Aksara Dasar</span>
                   <span className="text-xs font-bold text-ink tabular-nums">{modules.hiragana.pctMastered}%</span>
                 </div>
 
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-ok/15 text-ok jp text-lg font-medium flex items-center justify-center shrink-0">あ</span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-ink m-0">Hiragana</h3>
-                      {modules.hiragana.due > 0 && <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.hiragana.due} ulang</span>}
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-ok/15 text-ok jp text-base sm:text-lg font-medium flex items-center justify-center shrink-0">あ</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                      <h3 className="text-xs sm:text-base font-bold text-ink m-0 truncate">Hiragana</h3>
+                      <span className="sm:hidden text-[11px] font-bold text-ink tabular-nums shrink-0">{modules.hiragana.pctMastered}%</span>
+                      {modules.hiragana.due > 0 && <span className="hidden sm:inline-flex badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.hiragana.due} ulang</span>}
                     </div>
-                    <p className="text-[11px] text-muted m-0 truncate">71 tunggal &amp; 33 gabungan</p>
+                    <p className="hidden sm:block text-[11px] text-muted m-0 truncate">71 tunggal &amp; 33 gabungan</p>
+                    {modules.hiragana.due > 0 && <span className="sm:hidden text-[10px] font-bold text-accent tabular-nums">{modules.hiragana.due} ulang</span>}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                <div className="hidden sm:flex justify-between text-[11px] text-muted tabular-nums">
                   <span>
                     Hafal kuat: {modules.hiragana.mastered}/{modules.hiragana.total}
                   </span>
@@ -501,7 +487,7 @@ export default function Portal({ onLogin }: PortalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
+              <div className="hidden sm:flex items-center flex-wrap gap-1.5">
                 <Link
                   to="/hiragana/flashcard"
                   className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
@@ -525,27 +511,30 @@ export default function Portal({ onLogin }: PortalProps) {
 
           {/* Modul 2: Katakana */}
           {isModuleEnabled(enabledModules, "katakana") && (
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-accent/40 transition-colors">
+            <div className="relative bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2 sm:gap-2.5 hover:border-accent/40 transition-colors">
+              <Link to="/katakana/flashcard" aria-label="Buka Katakana" className="sm:hidden absolute inset-0 z-10 rounded-xl" />
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="hidden sm:flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-accent">Kata Serapan &amp; Asing</span>
                   <span className="text-xs font-bold text-ink tabular-nums">{modules.katakana.pctMastered}%</span>
                 </div>
 
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-accent/15 text-accent jp text-lg font-medium flex items-center justify-center shrink-0">ア</span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-ink m-0">Katakana</h3>
-                      {modules.katakana.due > 0 && <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.katakana.due} ulang</span>}
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-accent/15 text-accent jp text-base sm:text-lg font-medium flex items-center justify-center shrink-0">ア</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                      <h3 className="text-xs sm:text-base font-bold text-ink m-0 truncate">Katakana</h3>
+                      <span className="sm:hidden text-[11px] font-bold text-ink tabular-nums shrink-0">{modules.katakana.pctMastered}%</span>
+                      {modules.katakana.due > 0 && <span className="hidden sm:inline-flex badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.katakana.due} ulang</span>}
                     </div>
-                    <p className="text-[11px] text-muted m-0 truncate">71 tunggal &amp; 33 gabungan</p>
+                    <p className="hidden sm:block text-[11px] text-muted m-0 truncate">71 tunggal &amp; 33 gabungan</p>
+                    {modules.katakana.due > 0 && <span className="sm:hidden text-[10px] font-bold text-accent tabular-nums">{modules.katakana.due} ulang</span>}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                <div className="hidden sm:flex justify-between text-[11px] text-muted tabular-nums">
                   <span>
                     Hafal kuat: {modules.katakana.mastered}/{modules.katakana.total}
                   </span>
@@ -556,7 +545,7 @@ export default function Portal({ onLogin }: PortalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
+              <div className="hidden sm:flex items-center flex-wrap gap-1.5">
                 <Link
                   to="/katakana/flashcard"
                   className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
@@ -580,27 +569,30 @@ export default function Portal({ onLogin }: PortalProps) {
 
           {/* Modul 3: Kosakata */}
           {isModuleEnabled(enabledModules, "vocab") && (
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-[#e6a23c]/50 transition-colors">
+            <div className="relative bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2 sm:gap-2.5 hover:border-[#e6a23c]/50 transition-colors">
+              <Link to={`/vocab?level=${defaultVocabLevel}`} aria-label="Buka Kosakata" className="sm:hidden absolute inset-0 z-10 rounded-xl" />
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="hidden sm:flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#e6a23c]">Kata Harian + Audio</span>
                   <span className="text-xs font-bold text-ink tabular-nums">{modules.vocab.pctMastered}%</span>
                 </div>
 
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-[#e6a23c]/15 text-[#e6a23c] jp text-lg font-medium flex items-center justify-center shrink-0">語</span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-ink m-0">Kosakata</h3>
-                      {modules.vocab.due > 0 && <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.vocab.due} ulang</span>}
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-[#e6a23c]/15 text-[#e6a23c] jp text-base sm:text-lg font-medium flex items-center justify-center shrink-0">語</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                      <h3 className="text-xs sm:text-base font-bold text-ink m-0 truncate">Kosakata</h3>
+                      <span className="sm:hidden text-[11px] font-bold text-ink tabular-nums shrink-0">{modules.vocab.pctMastered}%</span>
+                      {modules.vocab.due > 0 && <span className="hidden sm:inline-flex badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.vocab.due} ulang</span>}
                     </div>
-                    <p className="text-[11px] text-muted m-0 truncate">{modules.vocab.total} kata · flashcard &amp; kuis</p>
+                    <p className="hidden sm:block text-[11px] text-muted m-0 truncate">{modules.vocab.total} kata · flashcard &amp; kuis</p>
+                    {modules.vocab.due > 0 && <span className="sm:hidden text-[10px] font-bold text-accent tabular-nums">{modules.vocab.due} ulang</span>}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                <div className="hidden sm:flex justify-between text-[11px] text-muted tabular-nums">
                   <span>
                     Hafal kuat: {modules.vocab.mastered}/{modules.vocab.total}
                   </span>
@@ -611,7 +603,7 @@ export default function Portal({ onLogin }: PortalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
+              <div className="hidden sm:flex items-center flex-wrap gap-1.5">
                 <Link to="/vocab?level=n5" className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors">
                   N5 Dasar
                 </Link>
@@ -624,27 +616,30 @@ export default function Portal({ onLogin }: PortalProps) {
 
           {/* Modul 4: Kanji */}
           {isModuleEnabled(enabledModules, "kanji") && (
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-secondary/40 transition-colors">
+            <div className="relative bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2 sm:gap-2.5 hover:border-secondary/40 transition-colors">
+              <Link to={`/kanji?level=${defaultKanjiLevel}`} aria-label="Buka Kanji" className="sm:hidden absolute inset-0 z-10 rounded-xl" />
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="hidden sm:flex items-center justify-between gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">Arti, Bacaan &amp; Ilustrasi</span>
                   <span className="text-xs font-bold text-ink tabular-nums">{modules.kanji.pctMastered}%</span>
                 </div>
 
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-lg bg-secondary/15 text-secondary jp text-lg font-medium flex items-center justify-center shrink-0">漢</span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="text-sm sm:text-base font-bold text-ink m-0">Kanji</h3>
-                      {modules.kanji.due > 0 && <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.kanji.due} ulang</span>}
+                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                  <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-secondary/15 text-secondary jp text-base sm:text-lg font-medium flex items-center justify-center shrink-0">漢</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between sm:justify-start gap-1.5">
+                      <h3 className="text-xs sm:text-base font-bold text-ink m-0 truncate">Kanji</h3>
+                      <span className="sm:hidden text-[11px] font-bold text-ink tabular-nums shrink-0">{modules.kanji.pctMastered}%</span>
+                      {modules.kanji.due > 0 && <span className="hidden sm:inline-flex badge badge-soft badge-accent badge-xs font-bold tabular-nums">{modules.kanji.due} ulang</span>}
                     </div>
-                    <p className="text-[11px] text-muted m-0 truncate">{modules.kanji.total} kanji · kuis 3 tahap</p>
+                    <p className="hidden sm:block text-[11px] text-muted m-0 truncate">{modules.kanji.total} kanji · kuis 3 tahap</p>
+                    {modules.kanji.due > 0 && <span className="sm:hidden text-[10px] font-bold text-accent tabular-nums">{modules.kanji.due} ulang</span>}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-muted tabular-nums">
+                <div className="hidden sm:flex justify-between text-[11px] text-muted tabular-nums">
                   <span>
                     Hafal kuat: {modules.kanji.mastered}/{modules.kanji.total}
                   </span>
@@ -655,7 +650,7 @@ export default function Portal({ onLogin }: PortalProps) {
                 </div>
               </div>
 
-              <div className="flex items-center flex-wrap gap-1.5">
+              <div className="hidden sm:flex items-center flex-wrap gap-1.5">
                 <Link to="/kanji?level=n5" className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors">
                   N5
                 </Link>
@@ -673,7 +668,7 @@ export default function Portal({ onLogin }: PortalProps) {
 
       {/* 4. Strip Sekunder: Perlu Diperkuat */}
       {weakItems.length > 0 && (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm space-y-2">
+        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-xs sm:text-sm font-bold text-ink m-0">Perlu Diperkuat</h2>
