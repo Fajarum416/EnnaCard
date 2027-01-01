@@ -8,7 +8,7 @@ export interface VocabProgressStore {
   stats: Record<string, CardStat> // key: wordId
   showRomajiFront: boolean
   toggleShowRomajiFront: () => void
-  recordAnswer: (wordId: string, isCorrect: boolean, rating?: ReviewRating) => void
+  recordAnswer: (wordId: string, isCorrect: boolean, rating?: ReviewRating, now?: number) => void
   getWordStat: (wordId: string) => CardStat | undefined
   getChapterStats: (words: VocabWord[]) => {
     total: number
@@ -32,10 +32,9 @@ export const useVocabStore = create<VocabProgressStore>()(
         set((state) => ({ showRomajiFront: !state.showRomajiFront }))
       },
 
-      recordAnswer: (wordId: string, isCorrect: boolean, rating?: ReviewRating) => {
+      recordAnswer: (wordId: string, isCorrect: boolean, rating?: ReviewRating, now: number = Date.now()) => {
         set((state) => {
           const prev = state.stats[wordId]
-          const now = Date.now()
           // Perbarui jadwal FSRS jika salah, sedang Learning/Relearning, atau sudah jatuh tempo (cegah spam over-review)
           const canUpdateSRS = shouldUpdateSRS(prev, isCorrect, now)
           const resolvedRating: ReviewRating = rating ?? (isCorrect ? 'good' : 'again')

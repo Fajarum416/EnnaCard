@@ -1,7 +1,8 @@
-import { db } from './db'
-import { deriveBoxFromFSRS, type FSRSCardSnapshot, type ReviewRating } from './fsrs'
+import { db, type PendingReviewLog } from './db'
+import { deriveBoxFromFSRS, getCardRetrievability, type FSRSCardSnapshot, type ReviewRating } from './fsrs'
 import type { SessionDetails } from './sessionDetails'
-import type { CardStat } from './srs'
+import { isDue, shouldUpdateSRS, type CardStat } from './srs'
+import type { VocabQuizDirection } from './vocabQuiz'
 import { supabase } from './supabase'
 import { parseSelection, pickSelection } from './settings'
 import { isGuestModeActive } from './learningPreferences'
@@ -72,6 +73,7 @@ async function ensureUserIsolation(userId: string): Promise<void> {
       db.pending_vocab_sessions.where('userId').equals('').delete(),
       db.pending_kanji_answers.where('userId').equals('').delete(),
       db.pending_kanji_sessions.where('userId').equals('').delete(),
+      db.pending_review_logs.where('userId').equals('').delete(),
     ])
   } else if (!prevUserId) {
     resetSyncStateOnLogout()
@@ -105,28 +107,113 @@ export async function recordAnswer(kanaId: string, correct: boolean, rating?: Re
   void syncNow()
 }
 
-/** Mencatat satu jawaban kosakata: update stats lokal (FSRS-7), lalu masuk antrean sync ke tabel vocab_progress. */
+export interface VocabReviewLogMeta {
+  mode: 'flashcard' | 'quiz'
+  direction?: VocabQuizDirection | null
+  dontKnow?: boolean
+  responseMs?: number | null
+}
+
+function generateReviewLogId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0
+    const v = c === 'x' ? r : (r & 0x3) | 0x8
+    return v.toString(16)
+  })
+}
+
+/**
+ * Menyusun baris `pending_review_logs` dari state kartu SEBELUM diperbarui FSRS.
+ */
+export function buildReviewLogSnapshot(params: {
+  userId: string
+  module: 'kana' | 'vocab' | 'kanji'
+  itemId: string
+  prevStat: CardStat | undefined
+  isCorrect: boolean
+  rating: ReviewRating
+  now: number
+  meta: VocabReviewLogMeta
+}): PendingReviewLog {
+  const { userId, module, itemId, prevStat, isCorrect, rating, now, meta } = params
+  const wasDue = isDue(prevStat, now)
+  const scheduleUpdated = shouldUpdateSRS(prevStat, isCorrect, now)
+  const stateBefore = prevStat?.fsrs?.state ?? null
+  const stabilityBefore =
+    prevStat?.fsrs && Number.isFinite(prevStat.fsrs.stability) ? prevStat.fsrs.stability : null
+  const rawRet = getCardRetrievability(prevStat, now)
+  const retrievabilityBefore = rawRet !== undefined && Number.isFinite(rawRet) ? rawRet : null
+  const safeResponseMs =
+    meta.responseMs !== undefined && meta.responseMs !== null && Number.isFinite(meta.responseMs)
+      ? Math.max(0, Math.round(meta.responseMs))
+      : null
+
+  return {
+    id: generateReviewLogId(),
+    userId,
+    module,
+    itemId,
+    mode: meta.mode,
+    direction: meta.mode === 'flashcard' ? null : (meta.direction ?? null),
+    rating,
+    isCorrect,
+    dontKnow: Boolean(meta.dontKnow),
+    responseMs: safeResponseMs,
+    reviewedAt: new Date(now).toISOString(),
+    wasDue,
+    scheduleUpdated,
+    stateBefore,
+    stabilityBefore,
+    retrievabilityBefore,
+  }
+}
+
+/** Mencatat satu jawaban kosakata: update stats lokal (FSRS-7), lalu masuk antrean sync ke tabel vocab_progress (dan review_logs jika meta diberikan). */
 export async function recordVocabAnswer(
   wordId: string,
   level: string,
   chapter: number,
   correct: boolean,
   rating?: ReviewRating,
+  logMeta?: VocabReviewLogMeta,
 ): Promise<void> {
   if (isGuestSession()) return
-  useVocabStore.getState().recordAnswer(wordId, correct, rating)
+  const userId = useAuth.getState().user?.id ?? ''
+  const now = Date.now()
+  const resolvedRating: ReviewRating = rating ?? (correct ? 'good' : 'again')
+  const prevStat = useVocabStore.getState().stats[wordId]
+  const reviewLog = logMeta
+    ? buildReviewLogSnapshot({
+        userId,
+        module: 'vocab',
+        itemId: wordId,
+        prevStat,
+        isCorrect: correct,
+        rating: resolvedRating,
+        now,
+        meta: logMeta,
+      })
+    : null
+
+  useVocabStore.getState().recordAnswer(wordId, correct, resolvedRating, now)
   const stat = useVocabStore.getState().stats[wordId]
   await db.pending_vocab_answers.add({
-    userId: useAuth.getState().user?.id ?? '',
+    userId,
     wordId,
     level,
     chapter,
     correct,
-    rating: rating ?? (correct ? 'good' : 'again'),
+    rating: resolvedRating,
     box: stat?.box,
     fsrs: stat?.fsrs,
-    at: Date.now(),
+    at: now,
   })
+  if (reviewLog) {
+    await db.pending_review_logs.add(reviewLog)
+  }
   void syncNow()
 }
 
@@ -299,6 +386,7 @@ async function flush(): Promise<boolean> {
   await db.pending_vocab_sessions.where('userId').equals('').modify({ userId: user.id })
   await db.pending_kanji_answers.where('userId').equals('').modify({ userId: user.id })
   await db.pending_kanji_sessions.where('userId').equals('').modify({ userId: user.id })
+  await db.pending_review_logs.where('userId').equals('').modify({ userId: user.id })
 
   // 1. Flush antrean jawaban kana
   const answers = await db.pending_answers.where('userId').equals(user.id).sortBy('id')
@@ -456,7 +544,162 @@ async function flush(): Promise<boolean> {
     await pushSettings()
   }
 
+  // 7. Kirim log review paling akhir (non-blocking: gagal tidak boleh menghentikan flush/pull)
+  await flushReviewLogs(user.id)
+
   return true
+}
+
+const REVIEW_LOG_BATCH_SIZE = 50
+
+interface ReviewLogErrorLike {
+  code?: string
+  message?: string
+  status?: number
+}
+
+/**
+ * Error global/sementara (tabel belum ada, jaringan, sesi/auth, rate limit, 5xx)
+ * di mana seluruh baris harus tetap disimpan di Dexie untuk dicoba lagi nanti.
+ */
+export function isGlobalRetryableReviewLogError(err: ReviewLogErrorLike | null | undefined): boolean {
+  if (!err) return false
+  const code = err.code ?? ''
+  const msg = err.message ?? ''
+  if (err.status !== undefined && (err.status >= 500 || err.status === 429 || err.status === 401 || err.status === 403)) {
+    return true
+  }
+  if (code === '42P01' || code === 'PGRST204' || code === 'PGRST205' || code === 'PGRST301' || code === '42501') {
+    return true
+  }
+  return /relation .*review_logs.* does not exist|could not find the table|failed to fetch|networkerror|fetch failed|jwt expired|timeout|rate.?limit/i.test(msg)
+}
+
+/**
+ * Error permanen akibat isi baris ditolak skema/constraint Postgres/PostgREST
+ * (mis. sintaks tipe invalid, check/not-null/FK violation, payload tidak valid)
+ * sehingga baris tersebut aman dibuang setelah gagal agar tidak memblokir baris lain.
+ */
+export function isPermanentReviewLogError(err: ReviewLogErrorLike | null | undefined): boolean {
+  if (!err || isGlobalRetryableReviewLogError(err)) return false
+  const code = err.code ?? ''
+  if (/^(22|23)[0-9A-Z]{3}$/.test(code)) return true
+  if (code === 'PGRST102') return true
+  return false
+}
+
+export interface ReviewLogUpsertResult {
+  deletedIds: string[]
+  rejectedIds: string[]
+  stoppedEarly: boolean
+}
+
+/**
+ * Mengirim satu batch `PendingReviewLog` ke server dengan fallback per baris:
+ * jika batch ditolak bukan karena error global/sementara, tiap baris dicoba satu per satu
+ * sehingga baris bermasalah tidak menahan baris valid lain selamanya.
+ */
+export async function syncReviewLogBatch(
+  batch: PendingReviewLog[],
+  upsertFn: (rows: Record<string, unknown>[]) => Promise<{ error: ReviewLogErrorLike | null }>,
+): Promise<ReviewLogUpsertResult> {
+  const toPayload = (l: PendingReviewLog, userId: string): Record<string, unknown> => ({
+    id: l.id,
+    user_id: userId,
+    module: l.module,
+    item_id: l.itemId,
+    mode: l.mode,
+    direction: l.direction,
+    rating: l.rating,
+    is_correct: l.isCorrect,
+    dont_know: l.dontKnow,
+    response_ms: l.responseMs,
+    reviewed_at: l.reviewedAt,
+    was_due: l.wasDue,
+    schedule_updated: l.scheduleUpdated,
+    state_before: l.stateBefore,
+    stability_before: l.stabilityBefore,
+    retrievability_before: l.retrievabilityBefore,
+  })
+
+  if (batch.length === 0) {
+    return { deletedIds: [], rejectedIds: [], stoppedEarly: false }
+  }
+
+  const batchRes = await upsertFn(batch.map((l) => toPayload(l, l.userId)))
+  if (!batchRes.error) {
+    return { deletedIds: batch.map((l) => l.id), rejectedIds: [], stoppedEarly: false }
+  }
+
+  if (isGlobalRetryableReviewLogError(batchRes.error)) {
+    console.warn('[sync] upsert review_logs ditunda (tetap disimpan):', batchRes.error.message)
+    return { deletedIds: [], rejectedIds: [], stoppedEarly: true }
+  }
+
+  if (batch.length === 1) {
+    if (isPermanentReviewLogError(batchRes.error)) {
+      console.warn(
+        `[sync] review_logs baris ${batch[0].id} ditolak permanen (${batchRes.error.code}):`,
+        batchRes.error.message,
+      )
+      return { deletedIds: [batch[0].id], rejectedIds: [batch[0].id], stoppedEarly: false }
+    }
+    console.warn('[sync] upsert review_logs gagal sementara (dicoba lagi):', batchRes.error.message)
+    return { deletedIds: [], rejectedIds: [], stoppedEarly: true }
+  }
+
+  // Fallback per baris agar 1 baris buruk tidak menahan seluruh batch
+  const deletedIds: string[] = []
+  const rejectedIds: string[] = []
+  let stoppedEarly = false
+
+  for (const log of batch) {
+    const rowRes = await upsertFn([toPayload(log, log.userId)])
+    if (!rowRes.error) {
+      deletedIds.push(log.id)
+      continue
+    }
+    if (isPermanentReviewLogError(rowRes.error)) {
+      console.warn(
+        `[sync] review_logs baris ${log.id} ditolak permanen (${rowRes.error.code}):`,
+        rowRes.error.message,
+      )
+      deletedIds.push(log.id)
+      rejectedIds.push(log.id)
+      continue
+    }
+    console.warn('[sync] upsert review_logs per baris tertunda:', rowRes.error.message)
+    stoppedEarly = true
+    break
+  }
+
+  return { deletedIds, rejectedIds, stoppedEarly }
+}
+
+async function flushReviewLogs(userId: string): Promise<void> {
+  if (!supabase || !navigator.onLine) return
+  try {
+    const logs = await db.pending_review_logs.where('userId').equals(userId).toArray()
+    if (logs.length === 0) return
+    logs.sort((a, b) => a.reviewedAt.localeCompare(b.reviewedAt))
+
+    const sb = supabase
+    for (let i = 0; i < logs.length; i += REVIEW_LOG_BATCH_SIZE) {
+      const batch = logs.slice(i, i + REVIEW_LOG_BATCH_SIZE)
+      const res = await syncReviewLogBatch(batch, async (rows) => {
+        const { error } = await sb
+          .from('review_logs')
+          .upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
+        return { error }
+      })
+      if (res.deletedIds.length > 0) {
+        await db.pending_review_logs.bulkDelete(res.deletedIds)
+      }
+      if (res.stoppedEarly) return
+    }
+  } catch (err) {
+    console.warn('[sync] kirim review_logs tertunda:', err)
+  }
 }
 
 let lastPushed = ''
@@ -710,5 +953,6 @@ export async function clearAllLocalProgress(): Promise<void> {
     db.pending_vocab_sessions.clear(),
     db.pending_kanji_answers.clear(),
     db.pending_kanji_sessions.clear(),
+    db.pending_review_logs.clear(),
   ])
 }

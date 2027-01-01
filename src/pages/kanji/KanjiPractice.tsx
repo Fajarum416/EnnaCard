@@ -77,6 +77,7 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   const [compoundIdx, setCompoundIdx] = useState(0)
   const [isQuizComplete, setIsQuizComplete] = useState(false)
   const [isDueOnlyQuiz, setIsDueOnlyQuiz] = useState(false)
+  const [isMistakeDrill, setIsMistakeDrill] = useState(false)
   const [quizMistakes, setQuizMistakes] = useState<KanjiItem[]>([])
   const [pendingNavTarget, setPendingNavTarget] = useState<string | null>(null)
   const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'back' | 'navigate' | null>(null)
@@ -86,6 +87,7 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
 
   const sessionCorrectRef = useRef(sessionCorrect)
   const sessionIncorrectRef = useRef(sessionIncorrect)
+  const isMistakeDrillRef = useRef(isMistakeDrill)
   const startedAtRef = useRef(Date.now())
   const responseTimerRef = useRef(createResponseTimer())
   const sessionDetailsRef = useRef<SessionDetails>({ mode: 'quiz', stages: {}, directions: {}, ratings: createEmptyRatings() })
@@ -98,7 +100,8 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   useEffect(() => {
     sessionCorrectRef.current = sessionCorrect
     sessionIncorrectRef.current = sessionIncorrect
-  }, [sessionCorrect, sessionIncorrect])
+    isMistakeDrillRef.current = isMistakeDrill
+  }, [sessionCorrect, sessionIncorrect, isMistakeDrill])
 
   useEffect(() => {
     if (!chapterData || !navigator.onLine) return
@@ -111,7 +114,7 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   }, [chapterData])
 
   const flushSession = useCallback(() => {
-    if (sessionSavedRef.current) return
+    if (sessionSavedRef.current || isMistakeDrillRef.current) return
     const total = sessionCorrectRef.current + sessionIncorrectRef.current
     if (total > 0) {
       sessionSavedRef.current = true
@@ -197,6 +200,8 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
     setItems(targetMode === 'quiz' ? sorted : chapterData.items)
     setPracticeMode(targetMode)
     setIsDueOnlyQuiz(onlyDue)
+    setIsMistakeDrill(false)
+    isMistakeDrillRef.current = false
     setCurrentIndex(0)
     setIsFlipped(false)
     initQuizPlan(sorted, chapterData.items)
@@ -264,6 +269,8 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
 
     setPracticeMode(mode)
     setIsDueOnlyQuiz(false)
+    setIsMistakeDrill(false)
+    isMistakeDrillRef.current = false
     setCurrentIndex(0)
     setIsFlipped(false)
     setConfirmExitAction(null)
@@ -322,11 +329,14 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
   const handleRestartQuiz = (onlyMistakes: boolean) => {
     if (!chapterData) return
     const currentStats = useKanjiStore.getState().stats
-    const nextDeck = onlyMistakes && quizMistakes.length > 0 ? quizMistakes : chapterData.items
+    const useMistakes = onlyMistakes && quizMistakes.length > 0
+    const nextDeck = useMistakes ? quizMistakes : chapterData.items
     const sorted = sortDeckBySRS(nextDeck, currentStats)
     setItems(sorted)
     initQuizPlan(sorted, chapterData.items)
     setIsDueOnlyQuiz(false)
+    setIsMistakeDrill(useMistakes)
+    isMistakeDrillRef.current = useMistakes
     setCurrentIndex(0)
     setIsFlipped(false)
     setIsQuizComplete(false)
@@ -579,7 +589,13 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
               </div>
             </div>
 
-            <SessionXpBadge module="kanji" totalCards={totalReviewed} correctCards={sessionCorrect} />
+            {isMistakeDrill ? (
+              <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+                <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+              </div>
+            ) : (
+              <SessionXpBadge module="kanji" totalCards={totalReviewed} correctCards={sessionCorrect} />
+            )}
 
             {nextDueInfo && (
               <div className="alert alert-info alert-soft py-2 px-3 text-xs flex justify-center text-center">
@@ -679,6 +695,11 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
       ) : practiceMode === 'quiz' && quizPlan ? (
         /* Mode Kuiz Bertahap 3-Tahap */
         <div className="space-y-3 overflow-x-clip">
+          {isMistakeDrill && (
+            <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+              <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+            </div>
+          )}
           {isDueOnlyQuiz && (
             <div role="alert" className="alert alert-info alert-soft py-2 px-3 flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold">

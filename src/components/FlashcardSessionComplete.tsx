@@ -10,6 +10,7 @@ interface FlashcardSessionCompleteProps {
   sessionIncorrect: number
   nextDue: NextDueInfo | null
   xpModule?: 'vocab' | 'kanji'
+  isMistakeDrill?: boolean
   backTo: string
   backLabel?: string
   onStartFreePractice: () => void
@@ -22,6 +23,7 @@ export function FlashcardSessionComplete({
   sessionIncorrect,
   nextDue,
   xpModule,
+  isMistakeDrill = false,
   backTo,
   backLabel = 'Kembali ke Daftar Bab',
   onStartFreePractice,
@@ -74,13 +76,19 @@ export function FlashcardSessionComplete({
           </div>
         )}
 
-        {hasReviewed && xpModule && (
-          <SessionXpBadge
-            module={xpModule}
-            totalCards={totalReviewed}
-            correctCards={sessionCorrect}
-            isFlashcard
-          />
+        {hasReviewed && isMistakeDrill ? (
+          <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+            <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+          </div>
+        ) : (
+          hasReviewed && xpModule && (
+            <SessionXpBadge
+              module={xpModule}
+              totalCards={totalReviewed}
+              correctCards={sessionCorrect}
+              isFlashcard
+            />
+          )
         )}
 
         {nextDue && (

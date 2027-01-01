@@ -34,6 +34,7 @@ interface PState {
   lock: boolean
   cls: '' | 'ok' | 'bad'
   value: string
+  mistakeDrill: boolean
 }
 
 type Act =
@@ -42,9 +43,9 @@ type Act =
   | { t: 'good' }
   | { t: 'reveal' }
   | { t: 'next' }
-  | { t: 'reset'; q: Card[] }
+  | { t: 'reset'; q: Card[]; mistakeDrill?: boolean }
 
-const init = (q: Card[]): PState => ({
+const init = (q: Card[], mistakeDrill: boolean = false): PState => ({
   q,
   i: 0,
   ok: 0,
@@ -55,6 +56,7 @@ const init = (q: Card[]): PState => ({
   lock: false,
   cls: '',
   value: '',
+  mistakeDrill,
 })
 
 const markBad = (s: PState): PState =>
@@ -73,7 +75,7 @@ function reducer(s: PState, a: Act): PState {
     case 'next':
       return { ...s, i: s.i + 1, wrong: false, rev: false, lock: false, cls: '', value: '' }
     case 'reset':
-      return init(a.q)
+      return init(a.q, a.mistakeDrill ?? false)
   }
 }
 
@@ -127,7 +129,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
 
-  // catat sesi satu kali setiap putaran selesai (termasuk Restart / Retry)
+  // catat sesi satu kali setiap putaran normal selesai (lewati jika drill ulangi kesalahan)
   useEffect(() => {
     if (!done) {
       saved.current = false
@@ -139,6 +141,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
     const acc = accuracy(s.ok, s.q.length)
     fireQuizConfetti(acc)
     playQuizWinSound()
+    if (s.mistakeDrill) return
     const { mode, comp } = useSelection.getState()
     void queueSession({
       script,
@@ -149,12 +152,12 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
       durationSec: Math.max(1, Math.round((Date.now() - startedAt.current) / 1000)),
       startedAt: new Date(startedAt.current).toISOString(),
     })
-  }, [done, s.i, s.q.length, s.ok, script])
+  }, [done, s.i, s.q.length, s.ok, s.mistakeDrill, script])
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
   const stat = (correct: boolean) => {
-    if (!s.wrong && card?.id) {
+    if (!s.mistakeDrill && !s.wrong && card?.id) {
       const elapsedMs = responseTimerRef.current.getElapsedMs()
       const rating = gradeObjectiveResponse(correct, elapsedMs)
       void recordAnswer(card.id, correct, rating)
@@ -324,7 +327,13 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
               </div>
             </div>
 
-            <SessionXpBadge module="kana" totalCards={s.q.length} correctCards={s.ok} />
+            {s.mistakeDrill ? (
+              <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+                <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+              </div>
+            ) : (
+              <SessionXpBadge module="kana" totalCards={s.q.length} correctCards={s.ok} />
+            )}
 
             {s.mist.length > 0 && (
               <div className="text-left space-y-1.5 border-t border-base-300 pt-2.5">
@@ -348,7 +357,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
                 <button
                   type="button"
                   className="btn btn-warning btn-sm"
-                  onClick={() => dispatch({ t: 'reset', q: shuffle(s.mist) })}
+                  onClick={() => dispatch({ t: 'reset', q: shuffle(s.mist), mistakeDrill: true })}
                 >
                   Ulangi Kesalahan
                 </button>
@@ -370,7 +379,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm gap-1.5"
-                  onClick={() => dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })}
+                  onClick={() => dispatch({ t: 'reset', q: makeDeck(script, onlyDue), mistakeDrill: false })}
                 >
                   <RotateCcw className="w-3.5 h-3.5" /> Ulangi Sesi
                 </button>
@@ -430,11 +439,22 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
         </div>
       </div>
 
+      {s.mistakeDrill && (
+        <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+          <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+        </div>
+      )}
+
       {/* Main Practice Card */}
       <div className="card bg-base-100 border border-base-300 text-center">
         <div className="card-body px-5 py-6 sm:px-7 sm:py-8 gap-6">
           <div className="flex items-center justify-between text-[11px] text-base-content/60">
-            <div>
+            <div className="flex items-center gap-1.5">
+              {s.mistakeDrill && (
+                <span className="badge badge-soft badge-warning badge-xs font-semibold">
+                  Latihan Perbaikan
+                </span>
+              )}
               {onlyDue && (
                 <span className="badge badge-soft badge-warning badge-xs font-semibold">
                   Ulang Jatuh Tempo
@@ -545,6 +565,7 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
           const target = pendingLeaveTo
           setPendingLeaveTo(null)
           setQuizLeaveGuard(null)
+          dispatch({ t: 'reset', q: [], mistakeDrill: false })
           if (target) navigate(target)
         }}
       />
@@ -567,7 +588,7 @@ export default function Practice() {
   if (script !== 'hiragana' && script !== 'katakana') return <Navigate to="/" replace />
   return (
     <Session
-      key={onlyDue ? `${script}-due` : `${script}-${mode}-${comp}`}
+      key={`${onlyDue ? `${script}-due` : `${script}-${mode}-${comp}`}-${location.key}`}
       script={script}
       onlyDue={onlyDue}
     />

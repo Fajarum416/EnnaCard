@@ -10,7 +10,7 @@ import { useContentStore } from '../../store/useContentStore'
 import { useVocabStore } from '../../store/useVocabStore'
 import { recordVocabAnswer, queueVocabSession } from '../../lib/sync'
 import { scheduleFsrsReminderNotification } from '../../lib/notifications'
-import { gradeObjectiveResponse } from '../../lib/fsrs'
+import { gradeMultipleChoice } from '../../lib/fsrs'
 import { createResponseTimer } from '../../lib/responseTimer'
 import { getNextDueInfo } from '../../lib/fsrsReminder'
 import { advanceFlashcardQueue, buildDueFlashcardQueue, countLearnedDueItems } from '../../lib/fsrsQueue'
@@ -46,6 +46,8 @@ import {
 } from '../../lib/cardTextSize'
 
 type PracticeMode = 'flashcard' | 'quiz'
+
+const DONT_KNOW_OPTION_ID = '__dont_know__'
 
 export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   const user = useAuth((s) => s.user)
@@ -433,7 +435,12 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
     setIsFlipped(false)
     const isCorrect = rating !== 'again'
     if (!isMistakeFlashcard) {
-      void recordVocabAnswer(currentWord.id, validLevel.toUpperCase(), chapterNum, isCorrect, rating)
+      void recordVocabAnswer(currentWord.id, validLevel.toUpperCase(), chapterNum, isCorrect, rating, {
+        mode: 'flashcard',
+        direction: null,
+        dontKnow: false,
+        responseMs: null,
+      })
       void scheduleFsrsReminderNotification(true)
     }
     sessionDetailsRef.current = {
@@ -470,45 +477,63 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
     }
   }, [currentWord, isMistakeFlashcard, validLevel, chapterNum, words, currentIndex, clearAutoAdvance])
 
+  const commitQuizAnswer = useCallback(
+    (isCorrect: boolean, selectedId: string) => {
+      if (!currentWord || selectedOptionId !== null) return
+      setSelectedOptionId(selectedId)
+      if (isCorrect) {
+        playCorrectSound()
+        triggerHaptic('success')
+        setCorrectPulseKey((k) => k + 1)
+      } else {
+        playWrongSound()
+        triggerHaptic('error')
+      }
+      const responseMs = Math.max(0, Math.round(responseTimerRef.current.getElapsedMs()))
+      const rating = gradeMultipleChoice(isCorrect)
+      const prevDirs = sessionDetailsRef.current.directions ?? {}
+      sessionDetailsRef.current = {
+        ...sessionDetailsRef.current,
+        mode: 'quiz',
+        ratings: bumpRating(sessionDetailsRef.current.ratings ?? createEmptyRatings(), rating),
+        directions: {
+          ...prevDirs,
+          [quizDirection]: bumpScorePair(prevDirs[quizDirection], isCorrect),
+        },
+      }
+      if (!isMistakeDrill) {
+        void recordVocabAnswer(currentWord.id, validLevel.toUpperCase(), chapterNum, isCorrect, rating, {
+          mode: 'quiz',
+          direction: quizDirection,
+          dontKnow: selectedId === DONT_KNOW_OPTION_ID,
+          responseMs,
+        })
+        void scheduleFsrsReminderNotification(true)
+      }
+      if (isCorrect) {
+        setSessionCorrect((c) => c + 1)
+        clearAutoAdvance()
+        autoAdvanceTimerRef.current = window.setTimeout(() => {
+          handleNext()
+        }, 700)
+      } else {
+        setSessionIncorrect((c) => c + 1)
+        setQuizMistakes((prev) => (prev.some((w) => w.id === currentWord.id) ? prev : [...prev, currentWord]))
+        clearAutoAdvance()
+      }
+    },
+    [currentWord, selectedOptionId, isMistakeDrill, validLevel, chapterNum, quizDirection, clearAutoAdvance, handleNext],
+  )
+
   const handleSelectOption = useCallback((option: VocabWord) => {
     if (!currentWord || selectedOptionId !== null) return
-    setSelectedOptionId(option.id)
-    const isCorrect = option.id === currentWord.id
-    if (isCorrect) {
-      playCorrectSound()
-      triggerHaptic('success')
-      setCorrectPulseKey((k) => k + 1)
-    } else {
-      playWrongSound()
-      triggerHaptic('error')
-    }
-    const elapsedMs = responseTimerRef.current.getElapsedMs()
-    const rating = gradeObjectiveResponse(isCorrect, elapsedMs)
-    const prevDirs = sessionDetailsRef.current.directions ?? {}
-    sessionDetailsRef.current = {
-      ...sessionDetailsRef.current,
-      mode: 'quiz',
-      ratings: bumpRating(sessionDetailsRef.current.ratings ?? createEmptyRatings(), rating),
-      directions: {
-        ...prevDirs,
-        [quizDirection]: bumpScorePair(prevDirs[quizDirection], isCorrect),
-      },
-    }
-    if (!isMistakeDrill) {
-      void recordVocabAnswer(currentWord.id, validLevel.toUpperCase(), chapterNum, isCorrect, rating)
-      void scheduleFsrsReminderNotification(true)
-    }
-    if (isCorrect) {
-      setSessionCorrect((c) => c + 1)
-    } else {
-      setSessionIncorrect((c) => c + 1)
-      setQuizMistakes((prev) => (prev.some((w) => w.id === currentWord.id) ? prev : [...prev, currentWord]))
-    }
-    clearAutoAdvance()
-    autoAdvanceTimerRef.current = window.setTimeout(() => {
-      handleNext()
-    }, isCorrect ? 700 : 1400)
-  }, [currentWord, selectedOptionId, isMistakeDrill, validLevel, chapterNum, quizDirection, clearAutoAdvance, handleNext])
+    commitQuizAnswer(option.id === currentWord.id, option.id)
+  }, [currentWord, selectedOptionId, commitQuizAnswer])
+
+  const handleDontKnow = useCallback(() => {
+    if (!currentWord || selectedOptionId !== null) return
+    commitQuizAnswer(false, DONT_KNOW_OPTION_ID)
+  }, [currentWord, selectedOptionId, commitQuizAnswer])
 
   // Keyboard navigation
   useEffect(() => {
@@ -550,7 +575,10 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
         if ((e.code === 'Space' || e.key === 'Enter') && selectedOptionId !== null) {
           e.preventDefault()
           handleNext()
-        } else if (['1', '2', '3', '4'].includes(e.key)) {
+        } else if (e.key === '0' && selectedOptionId === null) {
+          e.preventDefault()
+          handleDontKnow()
+        } else if (['1', '2', '3', '4'].includes(e.key) && selectedOptionId === null) {
           const idx = parseInt(e.key, 10) - 1
           if (quizOptions[idx]) {
             handleSelectOption(quizOptions[idx])
@@ -561,7 +589,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleNext, handleRateFlashcard, handleSelectOption, practiceMode, quizOptions, selectedOptionId, isFlipped, isMistakeFlashcard, isQuizComplete, isFlashcardComplete, usageModalOpen, confirmExitAction])
+  }, [handleNext, handleRateFlashcard, handleSelectOption, handleDontKnow, practiceMode, quizOptions, selectedOptionId, isFlipped, isMistakeFlashcard, isQuizComplete, isFlashcardComplete, usageModalOpen, confirmExitAction])
 
   if (!chapterData || chapterData.words.length === 0) {
     return (
@@ -655,6 +683,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
           sessionIncorrect={sessionIncorrect}
           nextDue={nextDueInfo}
           xpModule="vocab"
+          isMistakeDrill={isMistakeFlashcard}
           backTo={`/vocab?level=${validLevel}`}
           onStartFreePractice={() => initFlashcardQueue(true)}
           onStartQuiz={() => applyModeChange('quiz')}
@@ -706,7 +735,13 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
               </div>
             </div>
 
-            <SessionXpBadge module="vocab" totalCards={totalReviewed} correctCards={sessionCorrect} />
+            {isMistakeDrill ? (
+              <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+                <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+              </div>
+            ) : (
+              <SessionXpBadge module="vocab" totalCards={totalReviewed} correctCards={sessionCorrect} />
+            )}
 
             {nextDueInfo && (
               <div className="alert alert-info alert-soft py-2 px-3 text-xs flex justify-center text-center">
@@ -777,6 +812,12 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
         </motion.div>
       ) : (
         <>
+          {practiceMode === 'quiz' && isMistakeDrill && (
+            <div role="status" className="alert alert-warning alert-soft py-2 px-3 text-xs text-center flex justify-center">
+              <span>Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.</span>
+            </div>
+          )}
+
           {/* Soft Nudge Banner saat ada kosakata bab yang sudah jatuh tempo FSRS */}
           {practiceMode === 'quiz' && !isMistakeDrill && dueLearnedCount > 0 && !dismissedDueNudge && (
             <div role="alert" className="alert alert-info alert-soft py-2 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -997,7 +1038,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
                         </button>
                       </div>
                       <p className="text-[11px] text-base-content/55 text-center m-0">
-                        Latihan perbaikan instan — jadwal FSRS tetap aman.
+                        Latihan perbaikan: tidak mengubah jadwal dan tidak mendapat XP.
                       </p>
                     </div>
                   ) : (
@@ -1043,7 +1084,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
                         <Volume2 className="w-4 h-4 text-primary" />
                       </button>
                     )}
-                    <span className="hidden sm:inline">Tekan 1–4</span>
+                    <span className="hidden sm:inline">Tekan 1–4 · 0: Tidak tahu</span>
                   </div>
                 </div>
 
@@ -1139,14 +1180,49 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
                   })}
                 </div>
 
+                {selectedOptionId === null && (
+                  <button
+                    type="button"
+                    onClick={handleDontKnow}
+                    className="btn btn-outline border-base-300 text-base-content/75 btn-sm w-full gap-2"
+                  >
+                    <kbd className="kbd kbd-xs font-mono">0</kbd>
+                    <span>Tidak Tahu</span>
+                  </button>
+                )}
+
+                {selectedOptionId !== null && currentWord && selectedOptionId !== currentWord.id && (
+                  <div
+                    role="status"
+                    className="rounded-box bg-error/10 border border-error/25 p-3.5 text-left space-y-1"
+                  >
+                    <p className="text-[11px] font-semibold text-error uppercase tracking-wider m-0">
+                      {selectedOptionId === DONT_KNOW_OPTION_ID ? 'Jawaban Benar' : 'Kurang tepat — Jawaban Benar'}
+                    </p>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="font-jp font-bold text-lg text-base-content">
+                        {currentWord.kanji || currentWord.kana}
+                      </span>
+                      {currentWord.kanji && (
+                        <span className="font-jp text-sm text-base-content/75">{currentWord.kana}</span>
+                      )}
+                      {currentWord.romaji && (
+                        <span className="font-mono text-xs text-base-content/60">({currentWord.romaji})</span>
+                      )}
+                    </div>
+                    <p className="text-sm font-bold text-success m-0">{currentWord.meaning}</p>
+                  </div>
+                )}
+
                 {selectedOptionId !== null && (
                   <div className="flex justify-end pt-1">
                     <button
                       type="button"
                       onClick={handleNext}
-                      className="btn btn-outline border-base-300 btn-sm"
+                      className="btn btn-primary btn-sm px-5 gap-1.5"
                     >
-                      {currentIndex + 1 >= totalCards ? 'Lihat Hasil' : 'Soal Berikutnya →'}
+                      <span>{currentIndex + 1 >= totalCards ? 'Lihat Hasil' : 'Lanjut'}</span>
+                      <kbd className="kbd kbd-xs font-mono bg-primary-content/20 border-primary-content/30 text-primary-content hidden sm:inline">Enter</kbd>
                     </button>
                   </div>
                 )}

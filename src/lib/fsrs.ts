@@ -291,3 +291,12 @@ export function gradeObjectiveResponse(isCorrect: boolean, elapsedMs?: number): 
   if (elapsedMs <= 30_000) return 'hard'
   return 'good'
 }
+
+/**
+ * Memetakan hasil jawaban Quiz pilihan ganda Kosakata ke rating FSRS-7:
+ * - Benar -> 'good' (kecepatan menjawab tidak memengaruhi rating)
+ * - Salah -> 'again'
+ */
+export function gradeMultipleChoice(isCorrect: boolean): ReviewRating {
+  return isCorrect ? 'good' : 'again'
+}

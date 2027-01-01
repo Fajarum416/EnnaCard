@@ -128,6 +128,25 @@ export interface CachedMedia {
   cachedAt: number
 }
 
+export interface PendingReviewLog {
+  id: string
+  userId: string
+  module: 'kana' | 'vocab' | 'kanji'
+  itemId: string
+  mode: 'flashcard' | 'quiz'
+  direction: string | null
+  rating: ReviewRating
+  isCorrect: boolean
+  dontKnow: boolean
+  responseMs: number | null
+  reviewedAt: string
+  wasDue: boolean
+  scheduleUpdated: boolean
+  stateBefore: number | null
+  stabilityBefore: number | null
+  retrievabilityBefore: number | null
+}
+
 export const db = new Dexie('kana-sync') as Dexie & {
   pending_answers: EntityTable<PendingAnswer, 'id'>
   pending_sessions: EntityTable<PendingSession, 'id'>
@@ -140,6 +159,7 @@ export const db = new Dexie('kana-sync') as Dexie & {
   cached_kanji_chapters: EntityTable<CachedKanjiChapter, 'id'>
   cached_kanji_items: EntityTable<CachedKanjiItem, 'id'>
   cached_media: EntityTable<CachedMedia, 'url'>
+  pending_review_logs: EntityTable<PendingReviewLog, 'id'>
 }
 
 db.version(1).stores({
@@ -188,4 +208,19 @@ db.version(5).stores({
   cached_kanji_chapters: 'id, level, chapter',
   cached_kanji_items: 'id, chapterId, sortOrder',
   cached_media: 'url, cachedAt',
+})
+
+db.version(6).stores({
+  pending_answers: '++id, userId',
+  pending_sessions: '++id, userId',
+  pending_vocab_answers: '++id, userId',
+  pending_vocab_sessions: '++id, userId',
+  pending_kanji_answers: '++id, userId',
+  pending_kanji_sessions: '++id, userId',
+  cached_vocab_chapters: 'id, level, chapter',
+  cached_vocab_words: 'id, chapterId, sortOrder',
+  cached_kanji_chapters: 'id, level, chapter',
+  cached_kanji_items: 'id, chapterId, sortOrder',
+  cached_media: 'url, cachedAt',
+  pending_review_logs: 'id, userId',
 })

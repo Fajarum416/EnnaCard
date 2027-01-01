@@ -3,6 +3,7 @@ import {
   deriveBoxFromFSRS,
   formatIntervalLabel,
   getCardRetrievability,
+  gradeMultipleChoice,
   gradeObjectiveResponse,
   previewCardIntervals,
   resolveFSRSCard,
@@ -118,6 +119,11 @@ describe('FSRS-7 Engine (ts-fsrs)', () => {
     expect(gradeObjectiveResponse(true, 15_000)).toBe('hard')
     expect(gradeObjectiveResponse(true, 45_000)).toBe('good') // AFK safeguard
     expect(gradeObjectiveResponse(true)).toBe('good')
+  })
+
+  it('grades multiple-choice vocab quiz strictly as good or again', () => {
+    expect(gradeMultipleChoice(true)).toBe('good')
+    expect(gradeMultipleChoice(false)).toBe('again')
   })
 
   it('allows short-term Learning/Relearning cards to advance within 15s while blocking Review spam', () => {
