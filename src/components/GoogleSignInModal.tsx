@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, X } from 'lucide-react'
 import { useAuth } from '../store/useAuth'
 
 declare global {
@@ -149,7 +150,7 @@ export function GoogleSignInModal({ open, onClose, onFallbackOAuth }: GoogleSign
     <dialog
       ref={dialogRef}
       id="google_signin_modal"
-      className="modal"
+      className="modal modal-bottom sm:modal-middle"
       onCancel={(e) => {
         e.preventDefault()
         onClose()
@@ -158,31 +159,33 @@ export function GoogleSignInModal({ open, onClose, onFallbackOAuth }: GoogleSign
         if (e.target === dialogRef.current) onClose()
       }}
     >
-      <div className="modal-box max-w-sm border border-line bg-panel text-ink">
-        <div className="flex items-center justify-between mb-2">
-          <h3 className="text-lg font-bold">Masuk ke EnnaCard</h3>
+      <div className="modal-box max-w-sm border border-base-300 bg-base-100 text-base-content p-5 pb-safe sm:pb-5 space-y-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold m-0">Masuk ke EnnaCard</h3>
+            <p className="text-xs text-base-content/65 mt-0.5 mb-0">
+              Masuk dengan akun Google untuk menyimpan dan menyinkronkan progres belajarmu.
+            </p>
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="btn btn-sm btn-circle btn-ghost text-muted hover:text-ink"
+            className="btn btn-xs btn-square btn-ghost shrink-0"
           >
-            ✕
+            <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-sm text-muted mb-6">
-          Masuk dengan akun Google untuk menyimpan dan menyinkronkan progres belajarmu di semua perangkat.
-        </p>
 
         <div className="flex flex-col items-center justify-center min-h-[52px]">
           {status === 'loading' && (
-            <div className="flex items-center gap-2 text-sm text-muted py-2">
+            <div className="flex items-center gap-2 text-xs text-base-content/65 py-2">
               <span className="loading loading-spinner loading-sm" />
               <span>Memuat Google Sign-In...</span>
             </div>
           )}
           {status === 'signing_in' && (
-            <div className="flex items-center gap-2 text-sm text-ink py-2">
+            <div className="flex items-center gap-2 text-xs text-base-content py-2">
               <span className="loading loading-spinner loading-sm" />
               <span>Sedang masuk...</span>
             </div>
@@ -194,12 +197,13 @@ export function GoogleSignInModal({ open, onClose, onFallbackOAuth }: GoogleSign
         </div>
 
         {errorMsg && (
-          <div className="mt-4 rounded-xl bg-bad/15 border border-bad/30 px-3.5 py-2.5 text-xs text-bad">
-            {errorMsg}
+          <div role="alert" className="alert alert-error alert-soft py-2 px-3 text-xs">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
           </div>
         )}
 
-        <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-muted">
+        <div className="pt-3 border-t border-base-300 flex items-center justify-between text-xs text-base-content/65">
           <span>Tombol tidak muncul?</span>
           <button
             type="button"
@@ -207,7 +211,7 @@ export function GoogleSignInModal({ open, onClose, onFallbackOAuth }: GoogleSign
               onClose()
               onFallbackOAuth()
             }}
-            className="link link-hover text-ink font-medium cursor-pointer bg-transparent border-0 p-0"
+            className="btn btn-link btn-xs px-0 h-auto min-h-0 text-primary no-underline hover:underline"
           >
             Login alternatif
           </button>

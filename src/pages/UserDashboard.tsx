@@ -1,13 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Navigate, Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, Navigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { DailyXpQuotaBars } from '../components/DailyXpQuotaCard'
 import { SlidingTabs } from '../components/Segmented'
+import {
+  AvatarDisplay,
+  LeagueMedalSvg,
+  ProfileBanner,
+  RankCrownBadge,
+  getCardFrameClasses,
+} from '../components/ui/Primitives'
 import { COL_IDS, TABLE, YOON_IDS, YOON_TABLE, type Script } from '../data/kana'
+import { type KanjiLevel } from '../data/kanji'
 import { fetchUserDetail } from '../lib/admin'
 import { computeDueSummary } from '../lib/fsrsReminder'
-import { fetchMyDailyXpStatus } from '../lib/leaderboard'
-import { fetchUserSessionDates } from '../lib/portalStats'
+import {
+  computeSessionXp,
+  fetchLeaderboard,
+  fetchMyDailyXpStatus,
+  type LeagueTier,
+} from '../lib/leaderboard'
 import {
   ALL_LEARNING_MODULES,
   formatLearningLevel,
@@ -15,15 +27,22 @@ import {
   getDefaultVocabLevel,
   isModuleEnabled,
 } from '../lib/learningPreferences'
-import { TOTAL_CARDS, masteryLevel, percent, type Level, type ProgressRow } from '../lib/mastery'
+import {
+  TOTAL_CARDS,
+  masteryLevel,
+  percent,
+  streak,
+  type Level,
+  type ProgressRow,
+} from '../lib/mastery'
+import { fetchUserSessionDates } from '../lib/portalStats'
 import { getMasteryLabel } from '../lib/srs'
 import { syncNow } from '../lib/sync'
 import { resolveAvatarUrl, resolveDisplayName, useAuth } from '../store/useAuth'
+import { useContentStore } from '../store/useContentStore'
+import { useKanjiStore } from '../store/useKanjiStore'
 import { useSelection } from '../store/useSelection'
 import { useVocabStore } from '../store/useVocabStore'
-import { useKanjiStore } from '../store/useKanjiStore'
-import { useContentStore } from '../store/useContentStore'
-import { type KanjiLevel } from '../data/kanji'
 
 const WEEKDAY_LABELS = [
   { dow: 1, short: 'Sen' },
@@ -45,37 +64,66 @@ function getWibIsoDowAndWeekStart(now = new Date()): { todayDow: number; weekSta
   return { todayDow, weekStartMs }
 }
 
+function formatRelativeTime(ts: number): string {
+  const diffMs = Math.max(0, Date.now() - ts)
+  const mins = Math.floor(diffMs / 60000)
+  if (mins < 1) return 'Baru saja'
+  if (mins < 60) return `${mins}m lalu`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}j lalu`
+  const days = Math.floor(hrs / 24)
+  if (days < 7) return `${days}h lalu`
+  return new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+}
+
 const LEVEL_STYLES: Record<Level, { boxClass: string; textClass: string; label: string }> = {
   none: {
-    boxClass: 'bg-pill border-muted',
-    textClass: 'text-muted',
-    label: 'Belum dipelajari',
+    boxClass: 'bg-base-200 border-base-300',
+    textClass: 'text-base-content/50',
+    label: 'Belum',
   },
   weak: {
-    boxClass: 'bg-[rgba(240,131,111,0.25)] border-bad',
-    textClass: 'text-bad',
-    label: 'Lemah (<60%)',
+    boxClass: 'bg-error/15 border-error/40',
+    textClass: 'text-error',
+    label: 'Lemah',
   },
   learning: {
-    boxClass: 'bg-[rgba(235,185,80,0.25)] border-[#e6a23c]',
-    textClass: 'text-[#e6a23c]',
-    label: 'Masih Belajar',
+    boxClass: 'bg-warning/15 border-warning/40',
+    textClass: 'text-warning',
+    label: 'Belajar',
   },
   almost: {
-    boxClass: 'bg-[rgba(138,167,255,0.25)] border-accent',
-    textClass: 'text-accent',
-    label: 'Hampir Hafal',
+    boxClass: 'bg-primary/15 border-primary/40',
+    textClass: 'text-primary',
+    label: 'Hampir',
   },
   mastered: {
-    boxClass: 'bg-[rgba(94,196,154,0.25)] border-ok',
-    textClass: 'text-ok',
-    label: 'Hafal Kuat (≥80%)',
+    boxClass: 'bg-success/15 border-success/40',
+    textClass: 'text-success',
+    label: 'Kuat',
   },
+}
+
+interface RecentSessionItem {
+  id: string
+  module: 'Kana' | 'Kosakata' | 'Kanji'
+  title: string
+  startedAt: number
+  correct: number
+  total: number
+  accuracyPct: number
+  xp: number
 }
 
 export default function UserDashboard() {
   const { user, role, profile, loading: authLoading } = useAuth()
   const localStats = useSelection((s) => s.stats)
+  const vocabStats = useVocabStore((s) => s.stats)
+  const getChapterStats = useVocabStore((s) => s.getChapterStats)
+  const kanjiStats = useKanjiStore((s) => s.stats)
+  const getKanjiChapterStats = useKanjiStore((s) => s.getChapterStats)
+  const vocabChapters = useContentStore((s) => s.vocabChapters)
+  const kanjiChapters = useContentStore((s) => s.kanjiChapters)
 
   const enabledModules =
     user && role !== 'admin' && profile ? profile.enabledModules : ALL_LEARNING_MODULES
@@ -86,10 +134,24 @@ export default function UserDashboard() {
   const showKanjiTab = isModuleEnabled(enabledModules, 'kanji')
 
   const [progress, setProgress] = useState<Map<string, ProgressRow>>(new Map())
+  const [recentSessions, setRecentSessions] = useState<RecentSessionItem[]>([])
+  const [visibleSessionsCount, setVisibleSessionsCount] = useState(5)
+  const [loadingMoreSessions, setLoadingMoreSessions] = useState(false)
+  const loadMoreTimerRef = useRef<number | null>(null)
+  const [avgAccuracyPct, setAvgAccuracyPct] = useState(0)
+  const [xpTotals, setXpTotals] = useState<{ weekly: number; total: number }>({ weekly: 0, total: 0 })
+  const [leagueState, setLeagueState] = useState<{ tier: LeagueTier; rank: number | null } | null>(null)
+  const [streakDays, setStreakDays] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [kanaGroup, setKanaGroup] = useState<'single' | 'yoon'>('single')
   const [activeDaysThisWeek, setActiveDaysThisWeek] = useState<number[]>([])
-  const [dailyXp, setDailyXp] = useState<{ todayCorrect: number; todayFlashcardXp: number; todayBonuses: number } | null>(null)
+  const [dailyXp, setDailyXp] = useState<{
+    todayCorrect: number
+    todayFlashcardXp: number
+    todayBonuses: number
+  } | null>(null)
+
   const [mainTab, setMainTab] = useState<'kana' | 'vocab' | 'kanji'>(() =>
     showKanaTab ? 'kana' : showVocabTab ? 'vocab' : 'kanji',
   )
@@ -129,79 +191,212 @@ export default function UserDashboard() {
       setKanjiLevel(getDefaultKanjiLevel(profile.learningLevel))
     }
   }, [profile?.learningLevel])
-  const weakScrollRef = useRef<HTMLDivElement>(null)
-  const weakKanjiScrollRef = useRef<HTMLDivElement>(null)
-
-  const vocabStats = useVocabStore((s) => s.stats)
-  const getChapterStats = useVocabStore((s) => s.getChapterStats)
-  const kanjiStats = useKanjiStore((s) => s.stats)
-  const getKanjiChapterStats = useKanjiStore((s) => s.getChapterStats)
-  const vocabChapters = useContentStore((s) => s.vocabChapters)
-  const kanjiChapters = useContentStore((s) => s.kanjiChapters)
-
-  const load = async () => {
-    if (!user) return
-    setLoading(true)
-    setError(null)
-    try {
-      await syncNow()
-      const detail = await fetchUserDetail(user.id)
-      const merged = new Map<string, ProgressRow>(detail.progress)
-      for (const [k, v] of Object.entries(useSelection.getState().stats)) {
-        if (!merged.has(k) && v && v.ok + v.no > 0) {
-          merged.set(k, { ok: v.ok, no: v.no, box: v.box ?? 1 })
-        }
-      }
-
-      setProgress(merged)
-    } catch (err: any) {
-      // Fallback ke data lokal jika sedang offline
-      const fallback = new Map<string, ProgressRow>()
-      for (const [k, v] of Object.entries(localStats)) {
-        if (v && v.ok + v.no > 0) {
-          fallback.set(k, { ok: v.ok, no: v.no, box: v.box ?? 1 })
-        }
-      }
-      setProgress(fallback)
-      setError(err?.message ?? null)
-    } finally {
-      setLoading(false)
-    }
-  }
 
   useEffect(() => {
     if (!user) return
-    void load()
     let active = true
-    const { weekStartMs } = getWibIsoDowAndWeekStart()
-    void Promise.all([fetchUserSessionDates(user.id), fetchMyDailyXpStatus()]).then(
-      ([dates, xpStatus]) => {
+
+    const loadAll = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        await syncNow()
+        const [detail, dates, xpStatus, weeklyLb, allTimeLb, leagueLb] = await Promise.all([
+          fetchUserDetail(user.id),
+          fetchUserSessionDates(user.id).catch(() => [] as string[]),
+          fetchMyDailyXpStatus().catch(() => ({
+            todayCorrect: 0,
+            todayFlashcardXp: 0,
+            todayBonuses: 0,
+            bonusChaptersToday: [] as string[],
+          })),
+          fetchLeaderboard('weekly', 'all', 1, 'all', 'global').catch(() => null),
+          fetchLeaderboard('all_time', 'all', 1, 'all', 'global').catch(() => null),
+          fetchLeaderboard('weekly', 'all', 1, 'all', 'league').catch(() => null),
+        ])
+
         if (!active) return
+
+        const merged = new Map<string, ProgressRow>(detail.progress)
+        for (const [k, v] of Object.entries(useSelection.getState().stats)) {
+          if (!merged.has(k) && v && v.ok + v.no > 0) {
+            merged.set(k, { ok: v.ok, no: v.no, box: v.box ?? 1 })
+          }
+        }
+        setProgress(merged)
+
+        // Build recent sessions & overall accuracy from all 3 session tables
+        const vocabTitleMap = new Map(
+          useContentStore
+            .getState()
+            .vocabChapters.map((c) => [`${c.level}:${c.chapter}`, c.title]),
+        )
+        const kanjiTitleMap = new Map(
+          useContentStore
+            .getState()
+            .kanjiChapters.map((c) => [`${c.level}:${c.chapter}`, c.title]),
+        )
+
+        const combined: RecentSessionItem[] = []
+        let totalCardsAllSessions = 0
+        let totalCorrectAllSessions = 0
+
+        for (const s of detail.sessions ?? []) {
+          const total = Math.max(0, s.total_cards ?? 0)
+          const correct = Math.min(total, Math.max(0, s.correct_cards ?? 0))
+          totalCardsAllSessions += total
+          totalCorrectAllSessions += correct
+          combined.push({
+            id: `kana-${s.id}`,
+            module: 'Kana',
+            title: `${s.script === 'katakana' ? 'Katakana' : 'Hiragana'} · ${s.mode === 'word' ? 'Kata' : 'Huruf'}`,
+            startedAt: Date.parse(s.started_at) || 0,
+            correct,
+            total,
+            accuracyPct: total > 0 ? Math.round((correct / total) * 100) : 0,
+            xp: computeSessionXp('kana', total, correct),
+          })
+        }
+
+        for (const s of detail.vocabSessions ?? []) {
+          const total = Math.max(0, s.total_cards ?? 0)
+          const correct = Math.min(total, Math.max(0, s.correct_cards ?? 0))
+          totalCardsAllSessions += total
+          totalCorrectAllSessions += correct
+          const lv = String(s.level ?? 'n5').toLowerCase()
+          const chTitle = vocabTitleMap.get(`${lv}:${s.chapter}`)
+          const isFc = s.details?.mode === 'flashcard'
+          combined.push({
+            id: `vocab-${s.id}`,
+            module: 'Kosakata',
+            title: `${isFc ? 'Flashcard' : 'Quiz'} ${lv.toUpperCase()} · Bab ${s.chapter}${chTitle ? ` ${chTitle}` : ''}`,
+            startedAt: Date.parse(s.started_at) || 0,
+            correct,
+            total,
+            accuracyPct: total > 0 ? Math.round((correct / total) * 100) : 0,
+            xp: computeSessionXp('vocab', total, correct, { isFlashcard: isFc }),
+          })
+        }
+
+        for (const s of detail.kanjiSessions ?? []) {
+          const total = Math.max(0, s.total_cards ?? 0)
+          const correct = Math.min(total, Math.max(0, s.correct_cards ?? 0))
+          totalCardsAllSessions += total
+          totalCorrectAllSessions += correct
+          const lv = String(s.level ?? 'n5').toLowerCase()
+          const chTitle = kanjiTitleMap.get(`${lv}:${s.chapter}`)
+          const isFc = s.details?.mode === 'flashcard'
+          combined.push({
+            id: `kanji-${s.id}`,
+            module: 'Kanji',
+            title: `${isFc ? 'Flashcard' : 'Quiz'} ${lv.toUpperCase()} · Bab ${s.chapter}${chTitle ? ` ${chTitle}` : ''}`,
+            startedAt: Date.parse(s.started_at) || 0,
+            correct,
+            total,
+            accuracyPct: total > 0 ? Math.round((correct / total) * 100) : 0,
+            xp: computeSessionXp('kanji', total, correct, { isFlashcard: isFc }),
+          })
+        }
+
+        combined.sort((a, b) => b.startedAt - a.startedAt)
+        setRecentSessions(combined)
+        setVisibleSessionsCount(5)
+        setLoadingMoreSessions(false)
+        setAvgAccuracyPct(
+          totalCardsAllSessions > 0
+            ? Math.round((totalCorrectAllSessions / totalCardsAllSessions) * 100)
+            : 0,
+        )
+
+        setXpTotals({
+          weekly: weeklyLb?.me?.score ?? 0,
+          total: allTimeLb?.me?.score ?? 0,
+        })
+        setLeagueState(
+          leagueLb?.league
+            ? {
+                tier: leagueLb.league.tier,
+                rank:
+                  leagueLb.me && !leagueLb.me.isAdminViewer
+                    ? leagueLb.me.rank
+                    : null,
+              }
+            : null,
+        )
+
+        // Active days this week (WIB) & Streak
+        const { weekStartMs } = getWibIsoDowAndWeekStart()
         const dowSet = new Set<number>()
         for (const raw of dates) {
           const ms = Date.parse(raw.length === 10 ? `${raw}T00:00:00Z` : raw)
           if (!Number.isFinite(ms)) continue
           const diffDays = Math.floor((ms - weekStartMs) / 86_400_000)
-          if (diffDays >= 0 && diffDays < 7) {
-            dowSet.add(diffDays + 1)
-          }
+          if (diffDays >= 0 && diffDays < 7) dowSet.add(diffDays + 1)
         }
         setActiveDaysThisWeek(Array.from(dowSet).sort((a, b) => a - b))
+        setStreakDays(dates.length > 0 ? streak(dates) : 0)
         setDailyXp(xpStatus)
-      },
-    )
+      } catch (err: any) {
+        if (!active) return
+        const fallback = new Map<string, ProgressRow>()
+        for (const [k, v] of Object.entries(useSelection.getState().stats)) {
+          if (v && v.ok + v.no > 0) {
+            fallback.set(k, { ok: v.ok, no: v.no, box: v.box ?? 1 })
+          }
+        }
+        setProgress(fallback)
+        setError(err?.message ?? null)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    void loadAll()
     return () => {
       active = false
+      if (loadMoreTimerRef.current !== null) {
+        window.clearTimeout(loadMoreTimerRef.current)
+      }
     }
   }, [user?.id])
 
-  if (authLoading) {
-    return <p className="text-muted text-[13px] text-center py-[60px]">Memuat sesi pengguna...</p>
+  const handleLoadMoreSessions = () => {
+    if (loadingMoreSessions || visibleSessionsCount >= recentSessions.length) return
+    setLoadingMoreSessions(true)
+    if (loadMoreTimerRef.current !== null) {
+      window.clearTimeout(loadMoreTimerRef.current)
+    }
+    loadMoreTimerRef.current = window.setTimeout(() => {
+      setVisibleSessionsCount((prev) => Math.min(prev + 5, recentSessions.length))
+      setLoadingMoreSessions(false)
+    }, 300)
   }
 
-  if (!user) {
-    return <Navigate to="/" replace />
+  const dueSummary = useMemo(
+    () =>
+      computeDueSummary({
+        kanaStats: localStats,
+        vocabStats,
+        kanjiStats,
+        vocabChapters,
+        kanjiChapters,
+        enabledModules,
+      }),
+    [localStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, enabledModules],
+  )
+
+  if (authLoading) {
+    return (
+      <div className="min-h-[300px] flex items-center justify-center">
+        <span className="loading loading-spinner loading-md text-primary" />
+      </div>
+    )
   }
+
+  if (!user) return <Navigate to="/" replace />
+
+  const displayName = resolveDisplayName(user, profile, user.email || 'Pelajar')
+  const avatarUrl = resolveAvatarUrl(user, profile, 'User')
 
   let hiraMastered = 0
   let kataMastered = 0
@@ -214,35 +409,35 @@ export default function UserDashboard() {
   const hiraPct = percent(hiraMastered, TOTAL_CARDS)
   const kataPct = percent(kataMastered, TOTAL_CARDS)
 
-  // Analitik Kosakata
-  const n5VocabChapters = vocabChapters.filter((c) => c.level === 'n5')
-  const n4VocabChapters = vocabChapters.filter((c) => c.level === 'n4')
   const allVocab = vocabChapters.flatMap((c) => c.words)
-  const totalVocabWords = allVocab.length
-  let vocabMastered = 0
-  let vocabAlmost = 0
-  let vocabLearning = 0
-  let vocabWeak = 0
-  let vocabNone = 0
+  const vocabMastered = allVocab.filter((w) => (vocabStats[w.id]?.box ?? 0) >= 4).length
+  const vocabPct = allVocab.length > 0 ? Math.round((vocabMastered / allVocab.length) * 100) : 0
 
-  for (const w of allVocab) {
-    const s = vocabStats[w.id]
-    if (!s || (s.ok === 0 && s.no === 0)) {
-      vocabNone++
-    } else if ((s.box ?? 1) >= 4) {
-      vocabMastered++
-    } else if ((s.box ?? 1) === 3) {
-      vocabAlmost++
-    } else if (s.no > s.ok) {
-      vocabWeak++
-    } else {
-      vocabLearning++
-    }
-  }
+  const allKanji = kanjiChapters.flatMap((c) => c.items)
+  const kanjiMastered = allKanji.filter((k) => (kanjiStats[k.id]?.box ?? 0) >= 4).length
+  const kanjiPct = allKanji.length > 0 ? Math.round((kanjiMastered / allKanji.length) * 100) : 0
 
-  const vocabPct = totalVocabWords > 0 ? Math.round((vocabMastered / totalVocabWords) * 100) : 0
+  const totalStrongAll =
+    (showHiragana ? hiraMastered : 0) +
+    (showKatakana ? kataMastered : 0) +
+    (showVocabTab ? vocabMastered : 0) +
+    (showKanjiTab ? kanjiMastered : 0)
+  const totalCardsAll =
+    (showHiragana ? TOTAL_CARDS : 0) +
+    (showKatakana ? TOTAL_CARDS : 0) +
+    (showVocabTab ? allVocab.length : 0) +
+    (showKanjiTab ? allKanji.length : 0)
+  const overallMasteryPct =
+    totalCardsAll > 0 ? Math.round((totalStrongAll / totalCardsAll) * 100) : 0
 
-  // Kosakata yang butuh review / sering salah
+  const hasAnyFsrs =
+    Object.keys(localStats).length > 0 ||
+    Object.keys(vocabStats).length > 0 ||
+    Object.keys(kanjiStats).length > 0
+
+  const { todayDow } = getWibIsoDowAndWeekStart()
+  const activeDowSet = new Set(activeDaysThisWeek)
+
   const weakWords = allVocab
     .map((w) => {
       const ch = vocabChapters.find((c) => c.words.some((word) => word.id === w.id))
@@ -250,45 +445,13 @@ export default function UserDashboard() {
         ...w,
         level: (ch?.level ?? 'n5').toUpperCase(),
         chapter: ch?.chapter ?? 1,
+        levelKey: (ch?.level ?? 'n5').toLowerCase(),
+        wrong: vocabStats[w.id]?.no ?? 0,
       }
     })
-    .filter((w) => {
-      const s = vocabStats[w.id]
-      return Boolean(s && s.no > 0 && (s.box ?? 1) < 4)
-    })
-    .sort((a, b) => {
-      const sA = vocabStats[a.id]?.no ?? 0
-      const sB = vocabStats[b.id]?.no ?? 0
-      return sB - sA
-    })
-
-  const activeChapters = vocabLevel === 'n5' ? n5VocabChapters : n4VocabChapters
-
-  // Kalkulasi statistik Kanji
-  const allKanji = kanjiChapters.flatMap((c) => c.items)
-  const totalKanjiItems = allKanji.length
-  let kanjiMastered = 0
-  let kanjiNone = 0
-  let kanjiWeak = 0
-  let kanjiLearning = 0
-  let kanjiAlmost = 0
-
-  for (const k of allKanji) {
-    const s = kanjiStats[k.id]
-    if (!s || s.ok + s.no === 0) {
-      kanjiNone++
-    } else if ((s.box ?? 1) >= 4) {
-      kanjiMastered++
-    } else if ((s.box ?? 1) === 3) {
-      kanjiAlmost++
-    } else if (s.no > s.ok) {
-      kanjiWeak++
-    } else {
-      kanjiLearning++
-    }
-  }
-
-  const kanjiPct = totalKanjiItems > 0 ? Math.round((kanjiMastered / totalKanjiItems) * 100) : 0
+    .filter((w) => w.wrong > 0 && (vocabStats[w.id]?.box ?? 1) < 4)
+    .sort((a, b) => b.wrong - a.wrong)
+    .slice(0, 12)
 
   const weakKanji = allKanji
     .map((k) => {
@@ -297,855 +460,638 @@ export default function UserDashboard() {
         ...k,
         level: (ch?.level ?? 'n5').toUpperCase(),
         chapter: ch?.chapter ?? 1,
+        levelKey: (ch?.level ?? 'n5').toLowerCase(),
+        wrong: kanjiStats[k.id]?.no ?? 0,
       }
     })
-    .filter((k) => {
-      const s = kanjiStats[k.id]
-      return Boolean(s && s.no > 0 && (s.box ?? 1) < 4)
-    })
-    .sort((a, b) => {
-      const sA = kanjiStats[a.id]?.no ?? 0
-      const sB = kanjiStats[b.id]?.no ?? 0
-      return sB - sA
-    })
+    .filter((k) => k.wrong > 0 && (kanjiStats[k.id]?.box ?? 1) < 4)
+    .sort((a, b) => b.wrong - a.wrong)
+    .slice(0, 12)
 
-  const activeKanjiChapters = kanjiChapters.filter((c) => c.level === kanjiLevel)
+  const moduleProgressRows = [
+    showHiragana && { key: 'hira', label: 'Hiragana', strong: hiraMastered, total: TOTAL_CARDS, pct: hiraPct },
+    showKatakana && { key: 'kata', label: 'Katakana', strong: kataMastered, total: TOTAL_CARDS, pct: kataPct },
+    showVocabTab && { key: 'vocab', label: 'Kosakata', strong: vocabMastered, total: allVocab.length, pct: vocabPct },
+    showKanjiTab && { key: 'kanji', label: 'Kanji', strong: kanjiMastered, total: allKanji.length, pct: kanjiPct },
+  ].filter(Boolean) as Array<{ key: string; label: string; strong: number; total: number; pct: number }>
 
-  const masteryBarCount =
-    (showHiragana ? 1 : 0) +
-    (showKatakana ? 1 : 0) +
-    (showVocabTab ? 1 : 0) +
-    (showKanjiTab ? 1 : 0)
-  const masteryGridClass =
-    masteryBarCount <= 1
-      ? 'grid-cols-1'
-      : masteryBarCount === 2
-        ? 'grid-cols-2'
-        : masteryBarCount === 3
-          ? 'grid-cols-1 sm:grid-cols-3'
-          : 'grid-cols-2 lg:grid-cols-4'
-
-  const mainTabOptions: Array<{ value: 'kana' | 'vocab' | 'kanji'; label: ReactNode }> = []
-  if (showKanaTab) {
-    mainTabOptions.push({
-      value: 'kana',
-      label: (
-        <>
-          <span className="sm:hidden">Kana</span>
-          <span className="hidden sm:inline">
-            {showHiragana && showKatakana
-              ? 'Hiragana & Katakana'
-              : showHiragana
-                ? 'Hiragana'
-                : 'Katakana'}
-          </span>
-        </>
-      ),
-    })
-  }
-  if (showVocabTab) {
-    mainTabOptions.push({
-      value: 'vocab',
-      label: (
-        <>
-          <span className="sm:hidden">Kosakata</span>
-          <span className="hidden sm:inline">Kosakata (N5 & N4)</span>
-        </>
-      ),
-    })
-  }
-  if (showKanjiTab) {
-    mainTabOptions.push({
-      value: 'kanji',
-      label: (
-        <>
-          <span className="sm:hidden">Kanji</span>
-          <span className="hidden sm:inline">Kanji (N5, N4 & JFT)</span>
-        </>
-      ),
-    })
-  }
-
-  const mainTabGridClass =
-    mainTabOptions.length <= 1
-      ? 'grid-cols-1'
-      : mainTabOptions.length === 2
-        ? 'grid-cols-2'
-        : 'grid-cols-3'
+  const mainTabOptions: Array<{ value: 'kana' | 'vocab' | 'kanji'; label: string }> = []
+  if (showKanaTab) mainTabOptions.push({ value: 'kana', label: 'Kana' })
+  if (showVocabTab) mainTabOptions.push({ value: 'vocab', label: 'Kosakata' })
+  if (showKanjiTab) mainTabOptions.push({ value: 'kanji', label: 'Kanji' })
 
   const kanaScriptOptions: Array<{ value: Script; label: string }> = []
   if (showHiragana) kanaScriptOptions.push({ value: 'hiragana', label: 'Hiragana' })
   if (showKatakana) kanaScriptOptions.push({ value: 'katakana', label: 'Katakana' })
 
-  return (
-    <div>
-      {error && (
-        <div className="mb-4 text-xs text-muted">
-          Menampilkan sinkronisasi terakhir ({error})
+  const activeVocabChapters = vocabChapters.filter((c) => c.level === vocabLevel)
+  const activeKanjiChapters = kanjiChapters.filter((c) => c.level === kanjiLevel)
+
+  const currentBanner = profile?.banner ?? ''
+  const currentFrame = profile?.cardFrame ?? 'auto'
+  const activeRank = leagueState?.rank ?? null
+  const frameClasses = getCardFrameClasses(currentFrame, activeRank)
+  const rankGradClass =
+    activeRank === 1
+      ? 'podium-grad-gold'
+      : activeRank === 2
+        ? 'podium-grad-silver'
+        : activeRank === 3
+          ? 'podium-grad-bronze'
+          : ''
+
+  const profileBannerCard = (
+    <Link
+      to="/profile"
+      className={`relative w-full card ${frameClasses.surfaceClass} ${rankGradClass} border ${frameClasses.borderClass} overflow-hidden px-3 py-2 flex-row items-center justify-between gap-2 hover:brightness-[0.99] transition-all no-underline`}
+    >
+      {currentBanner && (
+        <div
+          className="absolute inset-y-0 right-0 w-[44%] sm:w-[36%] pointer-events-none opacity-20 dark:opacity-25"
+          style={{
+            maskImage: 'linear-gradient(to left, black 35%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to left, black 35%, transparent 100%)',
+          }}
+          aria-hidden="true"
+        >
+          <ProfileBanner banner={currentBanner} className="w-full h-full" />
         </div>
       )}
 
-      {/* Progress Summary Header */}
-      <div className="bg-panel border border-line rounded-xl p-3 sm:p-3.5 mb-2.5 sm:mb-3">
-        <div className="flex justify-between items-center flex-wrap gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-line shrink-0">
-              <img
-                alt={resolveDisplayName(user, profile, 'Pelajar')}
-                className="w-full h-full object-cover"
-                src={resolveAvatarUrl(user, profile, 'User')}
-              />
-            </div>
-            <div className="flex flex-col min-w-0">
-              <h2 className="m-0 text-sm sm:text-base font-bold text-ink leading-tight truncate">
-                {resolveDisplayName(user, profile, user.email || 'Pelajar')}
-              </h2>
-              {user.email && (
-                <p className="text-[10px] sm:text-[11px] text-muted m-0 truncate">
-                  {user.email}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {role !== 'admin' && profile && (
-            <div className="flex items-center flex-wrap gap-1.5">
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent/10 border border-accent/25 text-[11px] font-semibold text-accent">
-                Level {formatLearningLevel(profile.learningLevel)}
-              </span>
-              {profile.teacherName && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pill border border-line text-[11px] font-medium text-muted">
-                  Sensei: <strong className="text-ink ml-1">{profile.teacherName}</strong>
-                </span>
-              )}
-            </div>
+      <div className="relative z-10 flex items-center gap-2 min-w-0 flex-1">
+        <div className="relative shrink-0">
+          {frameClasses.showCrown && (
+            <span className="absolute -top-2 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+              <RankCrownBadge size={10} />
+            </span>
           )}
+          <AvatarDisplay
+            avatar={avatarUrl}
+            name={displayName}
+            size={30}
+            ringClass={frameClasses.ringClass}
+          />
         </div>
-
-        {/* Mastery Progress Bars */}
-        <div className={`grid ${masteryGridClass} gap-1.5 sm:gap-2.5 mt-2.5 sm:mt-3.5 pt-2.5 sm:pt-3.5 border-t border-line`}>
-          {/* Hiragana */}
-          {showHiragana && (
-          <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
-            <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
-              <span className="truncate">Hiragana ({hiraMastered}/{TOTAL_CARDS})</span>
-              <span className="font-semibold text-ink shrink-0">{hiraPct}%</span>
-            </div>
-            <div className="w-full h-1 sm:h-1.5 bg-pill rounded-full sm:rounded overflow-hidden">
-              <div className="h-full bg-ok transition-all" style={{ width: `${hiraPct}%` }} />
-            </div>
-          </div>
-          )}
-
-          {/* Katakana */}
-          {showKatakana && (
-          <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
-            <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
-              <span className="truncate">Katakana ({kataMastered}/{TOTAL_CARDS})</span>
-              <span className="font-semibold text-ink shrink-0">{kataPct}%</span>
-            </div>
-            <div className="w-full h-1 sm:h-1.5 bg-pill rounded-full sm:rounded overflow-hidden">
-              <div className="h-full bg-accent transition-all" style={{ width: `${kataPct}%` }} />
-            </div>
-          </div>
-          )}
-
-          {/* Kosakata */}
-          {showVocabTab && (
-          <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
-            <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
-              <span className="truncate">Kosakata ({vocabMastered}/{totalVocabWords})</span>
-              <span className="font-semibold text-ink shrink-0">{vocabPct}%</span>
-            </div>
-            <div className="w-full h-1 sm:h-1.5 bg-pill rounded-full sm:rounded overflow-hidden">
-              <div className="h-full bg-[#e6a23c] transition-all" style={{ width: `${vocabPct}%` }} />
-            </div>
-          </div>
-          )}
-
-          {/* Kanji */}
-          {showKanjiTab && (
-          <div className="bg-bg/50 border border-line rounded-lg sm:rounded-xl px-2 py-1.5 sm:p-2.5">
-            <div className="flex justify-between items-center gap-1 text-[10px] sm:text-xs text-muted mb-1">
-              <span className="truncate">Kanji ({kanjiMastered}/{totalKanjiItems})</span>
-              <span className="font-semibold text-ink shrink-0">{kanjiPct}%</span>
-            </div>
-            <div className="w-full h-1 sm:h-1.5 bg-pill rounded-full sm:rounded overflow-hidden">
-              <div className="h-full bg-secondary transition-all" style={{ width: `${kanjiPct}%` }} />
-            </div>
-          </div>
-          )}
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span className="text-xs sm:text-sm font-bold text-base-content truncate leading-none">
+            {displayName}
+          </span>
+          <span className="badge badge-soft badge-primary badge-xs font-semibold shrink-0 whitespace-nowrap">
+            {formatLearningLevel(profile?.learningLevel ?? 'beginner')}
+          </span>
         </div>
       </div>
 
-      {/* Konsistensi & Disiplin FSRS (dipindahkan dari modal profil Papan Peringkat) */}
-      {(() => {
-        const dueSummary = computeDueSummary({
-          kanaStats: localStats,
-          vocabStats,
-          kanjiStats,
-          vocabChapters,
-          kanjiChapters,
-          enabledModules,
-        })
-        const { todayDow } = getWibIsoDowAndWeekStart()
-        const activeDowSet = new Set(activeDaysThisWeek)
-        const todayCorrect = dailyXp?.todayCorrect ?? 0
-        const todayBonuses = dailyXp?.todayBonuses ?? 0
-        const todayFlashcardXp = dailyXp?.todayFlashcardXp ?? 0
-        const hasAnyFsrs =
-          Object.keys(localStats).length > 0 ||
-          Object.keys(vocabStats).length > 0 ||
-          Object.keys(kanjiStats).length > 0
+      <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+        {activeRank !== null && (
+          <span className={`font-mono tabular-nums text-xs font-bold ${frameClasses.rankTextClass}`}>
+            #{activeRank}
+          </span>
+        )}
+        {leagueState && <LeagueMedalSvg tier={leagueState.tier} size={20} />}
+      </div>
+    </Link>
+  )
 
-        return (
-          <div className="bg-panel border border-line rounded-xl p-3 sm:p-3.5 mb-2.5 sm:mb-3 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-xs sm:text-sm font-bold text-ink">Konsistensi &amp; Disiplin FSRS</span>
-              {dueSummary.totalDue === 0 && hasAnyFsrs ? (
-                <span className="badge badge-soft badge-success badge-xs font-bold">
-                  ✓ Tepat Waktu (0 tunggakan)
-                </span>
-              ) : dueSummary.totalDue > 0 ? (
-                <span className="badge badge-soft badge-error badge-xs font-bold tabular-nums">
-                  {dueSummary.totalDue} kartu menunggu review
-                </span>
-              ) : (
-                <span className="badge badge-soft badge-neutral badge-xs font-semibold">
-                  Belum ada jadwal FSRS
-                </span>
-              )}
-            </div>
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.18 }}
+      className="w-full space-y-4"
+    >
+      {/* Full-Width Synced Profile Banner Card */}
+      {frameClasses.auraClass ? (
+        <div className={frameClasses.auraClass}>{profileBannerCard}</div>
+      ) : (
+        profileBannerCard
+      )}
 
-            {/* 7-day Mini Calendar (Sen-Min WIB) */}
-            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-              {WEEKDAY_LABELS.map(({ dow, short }) => {
-                const isActive = activeDowSet.has(dow)
-                const isToday = dow === todayDow
-                return (
-                  <div
-                    key={dow}
-                    className={`flex flex-col items-center justify-center py-1.5 rounded-lg border text-[10px] sm:text-[11px] font-bold transition-colors ${
-                      isActive
-                        ? 'bg-accent/15 border-accent/50 text-accent'
-                        : isToday
-                          ? 'bg-pill border-ink/30 text-ink'
-                          : 'bg-bg/60 border-line/60 text-muted'
-                    }`}
-                  >
-                    <span>{short}</span>
-                    <span className="text-[11px] leading-none mt-0.5" aria-hidden="true">
-                      {isActive ? '✓' : '·'}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
+      {error && (
+        <div role="alert" className="alert alert-warning alert-soft py-2 px-3 text-xs">
+          <span>Menampilkan sinkronisasi lokal terakhir ({error}).</span>
+        </div>
+      )}
 
-            <div className="pt-2 border-t border-line/60 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2 text-[11px] text-muted flex-wrap">
-                <span>
-                  Hari aktif minggu ini:{' '}
-                  <strong className="text-ink tabular-nums">
-                    {activeDaysThisWeek.length} hari
-                  </strong>{' '}
-                  (maks. +{activeDaysThisWeek.length * 10} XP hadir)
+      {/* 4-KPI Summary Strip */}
+      <section className="card bg-base-100 border border-base-300 grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-base-300 overflow-hidden">
+        <div className="p-3.5 sm:p-4 space-y-1">
+          <p className="text-[11px] font-medium text-base-content/60 m-0">Total XP</p>
+          <p className="font-mono tabular-nums text-xl sm:text-2xl font-bold tracking-tight leading-none text-base-content m-0">
+            {xpTotals.total.toLocaleString('id-ID')}
+          </p>
+          <p className="text-[11px] text-base-content/55 font-mono tabular-nums m-0">
+            <span className="font-medium text-success">+{xpTotals.weekly.toLocaleString('id-ID')} XP</span> minggu ini
+          </p>
+        </div>
+
+        <div className="p-3.5 sm:p-4 space-y-1">
+          <p className="text-[11px] font-medium text-base-content/60 m-0">Streak Belajar</p>
+          <p className="font-mono tabular-nums text-xl sm:text-2xl font-bold tracking-tight leading-none text-base-content m-0">
+            {streakDays}{' '}
+            <span className="text-sm font-sans font-medium text-base-content/60">hari</span>
+          </p>
+          <p className="text-[11px] text-base-content/55 m-0">
+            {activeDaysThisWeek.length}/7 hari aktif (WIB)
+          </p>
+        </div>
+
+        <div className="p-3.5 sm:p-4 space-y-1">
+          <p className="text-[11px] font-medium text-base-content/60 m-0">Hafal Kuat</p>
+          <p className="font-mono tabular-nums text-xl sm:text-2xl font-bold tracking-tight leading-none text-base-content m-0">
+            {totalStrongAll}
+            <span className="text-sm font-medium text-base-content/45">/{totalCardsAll}</span>
+          </p>
+          <p className="text-[11px] text-base-content/55 font-mono tabular-nums m-0">
+            <span className="font-medium text-primary">{overallMasteryPct}%</span> dari semua materi
+          </p>
+        </div>
+
+        <div className="p-3.5 sm:p-4 space-y-1">
+          <p className="text-[11px] font-medium text-base-content/60 m-0">Jadwal FSRS</p>
+          <p
+            className={`font-mono tabular-nums text-xl sm:text-2xl font-bold tracking-tight leading-none m-0 ${
+              dueSummary.totalDue > 0 ? 'text-error' : 'text-success'
+            }`}
+          >
+            {dueSummary.totalDue}
+          </p>
+          <p className="text-[11px] text-base-content/55 m-0">
+            {dueSummary.totalDue > 0
+              ? 'kartu menunggu review'
+              : hasAnyFsrs
+                ? 'Tepat waktu · 0 tunggakan'
+                : 'Belum ada jadwal'}
+          </p>
+        </div>
+      </section>
+
+      {/* Main Analytics Grid (12-col) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+        {/* Left: Konsistensi Mingguan + Quota + Progres Modul */}
+        <div className="lg:col-span-7 card bg-base-100 border border-base-300">
+          <div className="card-body p-4 gap-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-sm font-semibold text-base-content m-0">
+                  Konsistensi Mingguan
+                </h2>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                    dueSummary.totalDue > 0
+                      ? 'text-error'
+                      : hasAnyFsrs
+                        ? 'text-success'
+                        : 'text-base-content/55'
+                  }`}
+                >
+                  {dueSummary.totalDue > 0
+                    ? `${dueSummary.totalDue} menunggu`
+                    : hasAnyFsrs
+                      ? 'Tepat Waktu'
+                      : 'Belum mulai'}
                 </span>
-                <span className="text-[10.5px]">Reset 00:00 WIB</span>
               </div>
 
+              <div className="grid grid-cols-7 gap-1.5">
+                {WEEKDAY_LABELS.map(({ dow, short }) => {
+                  const isActive = activeDowSet.has(dow)
+                  const isToday = dow === todayDow
+                  return (
+                    <div
+                      key={dow}
+                      className={`rounded-lg py-2 text-center border transition-colors ${
+                        isActive
+                          ? 'bg-primary border-primary text-primary-content'
+                          : 'bg-base-200 border-base-300 text-base-content/60'
+                      } ${isToday ? 'ring-2 ring-offset-1 ring-primary/50 ring-offset-base-100' : ''}`}
+                    >
+                      <span className="text-[11px] font-medium">{short}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-base-300">
               <DailyXpQuotaBars
                 status={{
-                  todayCorrect,
-                  todayFlashcardXp,
-                  todayBonuses,
+                  todayCorrect: dailyXp?.todayCorrect ?? 0,
+                  todayFlashcardXp: dailyXp?.todayFlashcardXp ?? 0,
+                  todayBonuses: dailyXp?.todayBonuses ?? 0,
                 }}
               />
             </div>
-          </div>
-        )
-      })()}
 
-      {loading ? (
-        <div className="flex flex-col items-center justify-center min-h-[260px] sm:min-h-[320px] gap-3 text-muted text-[13px]">
-          <span className="loading loading-spinner loading-xl text-accent" />
-          <span>Memuat data analitik...</span>
+            <div className="pt-3 border-t border-base-300 space-y-2.5">
+              <h3 className="text-xs font-semibold text-base-content/80 m-0">Progres per Modul</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5">
+                {moduleProgressRows.map((m) => (
+                  <div key={m.key} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-base-content">{m.label}</span>
+                      <span className="text-[11px] font-mono tabular-nums text-base-content/65">
+                        {m.strong}/{m.total} · {m.pct}%
+                      </span>
+                    </div>
+                    <progress className="progress progress-primary h-1.5 w-full" value={m.pct} max={100} />
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
-      ) : (
+
+        {/* Right: Aktivitas Terakhir */}
+        <div className="lg:col-span-5 card bg-base-100 border border-base-300">
+          <div className="card-body p-4 gap-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-sm font-semibold text-base-content m-0">
+                Aktivitas Terakhir
+              </h2>
+              <span className="text-[11px] text-base-content/60 font-mono tabular-nums">
+                Akurasi {avgAccuracyPct}%
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="space-y-2.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="skeleton h-11 w-full rounded-lg" />
+                ))}
+              </div>
+            ) : recentSessions.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center py-6 space-y-2">
+                <p className="text-xs text-base-content/65 m-0">
+                  Belum ada riwayat sesi belajar yang tercatat.
+                </p>
+                <Link to="/" className="btn btn-outline border-base-300 btn-xs mt-1 no-underline">
+                  Mulai Latihan
+                </Link>
+              </div>
+            ) : (
+              <div
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+                    handleLoadMoreSessions()
+                  }
+                }}
+                className="max-h-[290px] overflow-y-auto pr-1 divide-y divide-base-300 -mx-1"
+              >
+                {recentSessions.slice(0, visibleSessionsCount).map((s) => (
+                  <div key={s.id} className="px-1 py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-base-content truncate m-0">{s.title}</p>
+                      <p className="text-[11px] text-base-content/60 m-0 truncate">
+                        {s.module} · {formatRelativeTime(s.startedAt)} · {s.accuracyPct}% benar
+                      </p>
+                    </div>
+                    <span className="font-mono tabular-nums text-xs font-bold text-primary shrink-0">
+                      +{s.xp} XP
+                    </span>
+                  </div>
+                ))}
+
+                {loadingMoreSessions && (
+                  <div className="py-3 flex items-center justify-center gap-2 text-[11px] text-base-content/60">
+                    <span className="loading loading-spinner loading-xs text-primary" />
+                    <span>Memuat aktivitas...</span>
+                  </div>
+                )}
+
+                {!loadingMoreSessions && visibleSessionsCount < recentSessions.length && (
+                  <div className="py-2 flex items-center justify-center">
+                    <button
+                      type="button"
+                      onClick={handleLoadMoreSessions}
+                      className="btn btn-ghost btn-xs text-primary"
+                    >
+                      Muat lagi ({recentSessions.length - visibleSessionsCount} tersisa)
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Detail Penguasaan Materi */}
+      <div className="space-y-2.5 pt-2">
         <div>
-          {/* Tab Navigation: 1 baris rapi di semua ukuran layar */}
+          <h2 className="text-sm font-semibold text-base-content mt-0 mb-3 px-0.5">
+            Detail Penguasaan Materi
+          </h2>
           <SlidingTabs
             ariaLabel="Kategori Analitik"
             value={mainTab}
             onChange={setMainTab}
-            className={`grid ${mainTabGridClass} gap-1 bg-pill border border-line rounded-xl p-1 mb-2.5 sm:mb-3`}
-            indicatorClassName="bg-panel rounded-lg shadow-sm"
-            buttonClassName="py-2 px-2 sm:px-4 rounded-lg text-xs sm:text-sm font-bold text-center"
-            activeButtonClassName="text-accent"
-            inactiveButtonClassName="text-muted hover:text-ink"
+            fullWidth
+            size="md"
             options={mainTabOptions}
           />
+        </div>
 
+        {loading ? (
+          <div className="card bg-base-100 border border-base-300 p-8 flex items-center justify-center">
+            <span className="loading loading-spinner loading-md text-primary" />
+          </div>
+        ) : (
           <AnimatePresence mode="wait">
             {mainTab === 'kana' && (
               <motion.div
                 key="tab-kana"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="card bg-base-100 border border-base-300"
               >
-              {/* KANA ANALYTICS VIEW */}
-          {/* Heatmap Section */}
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 mb-2.5 sm:mb-3 shadow-sm">
-            <div className="flex justify-between items-start sm:items-center flex-nowrap gap-2 sm:gap-3 mb-3">
-              <div className="min-w-0">
-                <h3 className="m-0 text-sm sm:text-base font-semibold text-ink">Heatmap Hafalan Karakter</h3>
-                <p className="text-muted text-[11px] leading-snug mt-0.5 mb-0">
-                  Status hafalan tiap huruf berdasarkan tingkat akurasi & pengulangan.
-                </p>
-              </div>
-              <SlidingTabs
-                ariaLabel="Jenis Aksara Heatmap"
-                value={activeTab}
-                onChange={setActiveTab}
-                className="inline-flex bg-pill border border-line rounded-full p-0.5 shrink-0"
-                indicatorClassName="bg-accent rounded-full shadow-sm"
-                buttonClassName="rounded-full text-xs font-medium px-3 py-1"
-                activeButtonClassName="text-white"
-                inactiveButtonClassName="text-muted hover:text-ink"
-                options={kanaScriptOptions}
-              />
-            </div>
+                <div className="card-body p-3.5 sm:p-4 gap-3">
+                  <div className="flex flex-col gap-2.5 pb-3 border-b border-base-300">
+                    <div className={`grid gap-2 w-full ${kanaScriptOptions.length > 1 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                      {kanaScriptOptions.length > 1 && (
+                        <SlidingTabs
+                          ariaLabel="Jenis Aksara"
+                          value={activeTab}
+                          onChange={setActiveTab}
+                          fullWidth
+                          size="sm"
+                          options={kanaScriptOptions}
+                        />
+                      )}
+                      <SlidingTabs
+                        ariaLabel="Kelompok Huruf Kana"
+                        value={kanaGroup}
+                        onChange={setKanaGroup}
+                        fullWidth
+                        size="sm"
+                        options={[
+                          { value: 'single', label: 'Tunggal' },
+                          { value: 'yoon', label: 'Gabungan' },
+                        ]}
+                      />
+                    </div>
 
-            {/* Legend */}
-            <div className="flex gap-3 flex-wrap mb-5 text-xs">
-              {Object.entries(LEVEL_STYLES).map(([key, val]) => (
-                <div key={key} className="flex items-center gap-1.5">
-                  <div className={`w-3.5 h-3.5 rounded-[3px] border ${val.boxClass}`} />
-                  <span className="text-muted">{val.label}</span>
+                    {/* Legend */}
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-base-content/65">
+                      {Object.entries(LEVEL_STYLES).map(([k, val]) => (
+                        <span key={k} className="inline-flex items-center gap-1">
+                          <span className={`w-2 h-2 rounded-xs border ${val.boxClass}`} />
+                          {val.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {kanaGroup === 'single' ? (
+                    <div className="space-y-4">
+                      <div>
+                        <p className="text-[11px] font-semibold text-base-content/65 mt-0 mb-2.5">
+                          Dasar (46 Huruf)
+                        </p>
+                        <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                          {COL_IDS.slice(0, 11).flatMap((id) => TABLE[activeTab][id]).filter(Boolean).map((cell) => {
+                            if (!cell) return null
+                            const stat = progress.get(`${activeTab}:${cell.k}`)
+                            const st = LEVEL_STYLES[masteryLevel(stat)]
+                            const title = stat
+                              ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Status: ${getMasteryLabel(stat.box)}`
+                              : `${cell.k} (${cell.r}) - Belum dicoba`
+                            return (
+                              <div
+                                key={cell.k}
+                                title={title}
+                                className={`rounded-lg py-1.5 text-center font-jp border cursor-default ${st.boxClass}`}
+                              >
+                                <p className={`text-sm font-bold leading-none m-0 ${st.textClass}`}>
+                                  {cell.k}
+                                </p>
+                                <p className="text-[9px] font-mono mt-0.5 mb-0 text-base-content/60">
+                                  {cell.r}
+                                </p>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="pt-3 border-t border-base-300">
+                        <p className="text-[11px] font-semibold text-base-content/65 mt-0 mb-2.5">
+                          Dakuten &amp; Handakuten (25 Huruf)
+                        </p>
+                        <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                          {COL_IDS.slice(11).flatMap((id) => TABLE[activeTab][id]).filter(Boolean).map((cell) => {
+                            if (!cell) return null
+                            const stat = progress.get(`${activeTab}:${cell.k}`)
+                            const st = LEVEL_STYLES[masteryLevel(stat)]
+                            const title = stat
+                              ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Status: ${getMasteryLabel(stat.box)}`
+                              : `${cell.k} (${cell.r}) - Belum dicoba`
+                            return (
+                              <div
+                                key={cell.k}
+                                title={title}
+                                className={`rounded-lg py-1.5 text-center font-jp border cursor-default ${st.boxClass}`}
+                              >
+                                <p className={`text-sm font-bold leading-none m-0 ${st.textClass}`}>
+                                  {cell.k}
+                                </p>
+                                <p className="text-[9px] font-mono mt-0.5 mb-0 text-base-content/60">
+                                  {cell.r}
+                                </p>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <p className="text-[11px] font-semibold text-base-content/65 mt-0 mb-2.5">
+                        Gabungan / Yōon (33 Huruf)
+                      </p>
+                      <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                        {YOON_IDS.flatMap((id) => YOON_TABLE[activeTab][id]).map((cell) => {
+                          const stat = progress.get(`${activeTab}:${cell.k}`)
+                          const st = LEVEL_STYLES[masteryLevel(stat)]
+                          const title = stat
+                            ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Status: ${getMasteryLabel(stat.box)}`
+                            : `${cell.k} (${cell.r}) - Belum dicoba`
+                          return (
+                            <div
+                              key={cell.k}
+                              title={title}
+                              className={`rounded-lg py-1.5 text-center font-jp border cursor-default ${st.boxClass}`}
+                            >
+                              <p className={`text-sm font-bold leading-none m-0 ${st.textClass}`}>
+                                {cell.k}
+                              </p>
+                              <p className="text-[9px] font-mono mt-0.5 mb-0 text-base-content/60">
+                                {cell.r}
+                              </p>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ))}
-            </div>
-
-            {/* Gojuon Heatmap */}
-            <h4 className="m-0 mb-2 text-xs sm:text-sm text-muted font-medium">Tunggal (Gojūon & Dakuten - 71 Huruf)</h4>
-            <div className="overflow-x-auto pb-2 mb-4">
-              <div className="grid grid-cols-[repeat(16,minmax(32px,1fr))] sm:grid-cols-[repeat(16,minmax(38px,1fr))] gap-1 min-w-[540px] sm:min-w-[640px]">
-                {COL_IDS.map((id) => (
-                  <div key={id} className="flex flex-col gap-1">
-                    <div className="text-center text-[10px] text-muted">{id}</div>
-                    {TABLE[activeTab][id].map((cell, idx) => {
-                      if (!cell) return <div key={idx} className="h-9 sm:h-10 bg-transparent" />
-                      const key = `${activeTab}:${cell.k}`
-                      const stat = progress.get(key)
-                      const level = masteryLevel(stat)
-                      const st = LEVEL_STYLES[level]
-                      const title = stat
-                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Status: ${getMasteryLabel(stat.box)}`
-                        : `${cell.k} (${cell.r}) - Belum dicoba`
-                      return (
-                        <div
-                          key={cell.k}
-                          title={title}
-                          className={`h-9 sm:h-10 rounded border flex flex-col items-center justify-center cursor-default ${st.boxClass}`}
-                        >
-                          <span className={`jp text-sm sm:text-base font-medium leading-none ${st.textClass}`}>{cell.k}</span>
-                          <small className="text-[8px] sm:text-[9px] leading-tight mt-0.5 text-muted">{cell.r}</small>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Yoon Heatmap */}
-            <h4 className="m-0 mb-2 text-xs sm:text-sm text-muted font-medium">Gabungan (Yōon - 33 Huruf)</h4>
-            <div className="overflow-x-auto pb-2">
-              <div className="grid grid-cols-[repeat(11,minmax(42px,1fr))] sm:grid-cols-[repeat(11,minmax(50px,1fr))] gap-1 min-w-[490px] sm:min-w-[580px]">
-                {YOON_IDS.map((id) => (
-                  <div key={id} className="flex flex-col gap-1">
-                    <div className="text-center text-[10px] text-muted">{id}</div>
-                    {YOON_TABLE[activeTab][id].map((cell) => {
-                      const key = `${activeTab}:${cell.k}`
-                      const stat = progress.get(key)
-                      const level = masteryLevel(stat)
-                      const st = LEVEL_STYLES[level]
-                      const title = stat
-                        ? `${cell.k} (${cell.r}) - Benar: ${stat.ok}, Salah: ${stat.no}, Status: ${getMasteryLabel(stat.box)}`
-                        : `${cell.k} (${cell.r}) - Belum dicoba`
-                      return (
-                        <div
-                          key={cell.k}
-                          title={title}
-                          className={`h-9 sm:h-10 rounded border flex flex-col items-center justify-center cursor-default ${st.boxClass}`}
-                        >
-                          <span className={`jp text-xs sm:text-sm font-medium leading-none ${st.textClass}`}>{cell.k}</span>
-                          <small className="text-[8px] sm:text-[9px] leading-tight mt-0.5 text-muted">{cell.r}</small>
-                        </div>
-                      )
-                    })}
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
               </motion.div>
             )}
 
             {mainTab === 'vocab' && (
               <motion.div
                 key="tab-vocab"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-                className="space-y-4"
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-2.5"
               >
-              {/* VOCABULARY ANALYTICS VIEW */}
-          {/* SRS Distribution Overview */}
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
-            <h3 className="text-sm sm:text-base font-semibold text-ink mb-0.5">Distribusi Tingkat Hafalan Kosakata</h3>
-            <p className="text-[11px] leading-snug text-muted mb-2.5">
-              Pengelompokan kosakata berdasarkan seberapa kuat ingatan Anda.
-            </p>
+                <SlidingTabs
+                  ariaLabel="Level Kosakata"
+                  value={vocabLevel}
+                  onChange={setVocabLevel}
+                  size="sm"
+                  options={[
+                    { value: 'n5', label: 'N5' },
+                    { value: 'n4', label: 'N4' },
+                  ]}
+                />
 
-            <div className="stats stats-horizontal shadow w-full grid grid-cols-4 bg-pill/40 border border-line rounded-xl overflow-hidden">
-              <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                <div className="stat-title text-muted text-[10px] sm:text-[11px] truncate">
-                  <span className="sm:hidden">Belum</span>
-                  <span className="hidden sm:inline">Belum Dipelajari</span>
-                </div>
-                <div className="stat-value text-ink text-lg sm:text-2xl font-black tabular-nums">{vocabNone}</div>
-                <div className="stat-desc text-muted text-[11px] hidden sm:block">Belum dibuka</div>
-              </div>
-
-              <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                <div className="stat-title text-bad text-[10px] sm:text-[11px] truncate">
-                  <span className="sm:hidden">Ulangi</span>
-                  <span className="hidden sm:inline">Lemah / Ulangi</span>
-                </div>
-                <div className="stat-value text-bad text-lg sm:text-2xl font-black tabular-nums">{vocabWeak}</div>
-                <div className="stat-desc text-muted text-[11px] hidden sm:block">Perlu diulang segera</div>
-              </div>
-
-              <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                <div className="stat-title text-[#e6a23c] text-[10px] sm:text-[11px] truncate">
-                  <span className="sm:hidden">Belajar</span>
-                  <span className="hidden sm:inline">Belajar / Berkembang</span>
-                </div>
-                <div className="stat-value text-[#e6a23c] text-lg sm:text-2xl font-black tabular-nums">{vocabLearning + vocabAlmost}</div>
-                <div className="stat-desc text-muted text-[11px] hidden sm:block">Sedang berproses</div>
-              </div>
-
-              <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                <div className="stat-title text-ok text-[10px] sm:text-[11px] truncate">
-                  <span className="sm:hidden">Hafal</span>
-                  <span className="hidden sm:inline">Sudah Hafal Kuat</span>
-                </div>
-                <div className="stat-value text-ok text-lg sm:text-2xl font-black tabular-nums">{vocabMastered}</div>
-                <div className="stat-desc text-muted text-[11px] hidden sm:block">Ingatan jangka panjang</div>
-              </div>
-            </div>
-          </div>
-
-          {/* Weak Words / Needs Review Section */}
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
-            <div className="flex items-center justify-between gap-3 mb-2.5">
-              <div>
-                <h3 className="text-sm sm:text-base font-semibold text-ink">
-                  Kosakata yang Perlu Diperhatikan {weakWords.length > 0 ? `(${weakWords.length})` : ''}
-                </h3>
-                <p className="text-[11px] leading-snug text-muted">
-                  Kata yang sering salah saat latihan
-                </p>
-              </div>
-
-              {weakWords.length > 0 && (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => weakScrollRef.current?.scrollBy({ left: -360, behavior: 'smooth' })}
-                    className="w-7 h-7 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
-                    title="Geser ke kiri"
-                    aria-label="Geser ke kiri"
-                  >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="15 18 9 12 15 6" />
-                    </svg>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => weakScrollRef.current?.scrollBy({ left: 360, behavior: 'smooth' })}
-                    className="w-7 h-7 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
-                    title="Geser ke kanan"
-                    aria-label="Geser ke kanan"
-                  >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {weakWords.length === 0 ? (
-              <div className="py-4 text-center text-xs sm:text-sm text-muted bg-pill/30 rounded-xl border border-line/60">
-                🎉 Bagus sekali! Belum ada kosakata yang sering salah.
-              </div>
-            ) : (
-              <div
-                ref={weakScrollRef}
-                className={`grid ${
-                  weakWords.length > 5 ? 'grid-rows-2' : 'grid-rows-1'
-                } grid-flow-col auto-cols-[160px] sm:auto-cols-[180px] gap-2.5 overflow-x-auto pb-1.5 scroll-smooth snap-x snap-mandatory`}
-              >
-                {weakWords.map((w) => {
-                  const s = vocabStats[w.id]
-                  return (
-                    <div
-                      key={w.id}
-                      className="snap-start bg-pill/40 border border-line rounded-xl p-2.5 flex flex-col justify-between gap-1.5"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-1 mb-0.5">
-                          <span className="text-[11px] font-bold text-accent">{w.level} Bab {w.chapter}</span>
-                          <span className="badge badge-soft badge-error badge-xs font-semibold">
-                            {s?.no ?? 0}x
-                          </span>
+                {weakWords.length > 0 && (
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                    {weakWords.map((w) => (
+                      <Link
+                        key={w.id}
+                        to={`/vocab/${w.levelKey}/${w.chapter}`}
+                        className="card bg-base-100 border border-base-300 hover:border-error min-w-[140px] shrink-0 no-underline transition-colors"
+                      >
+                        <div className="card-body p-2.5 gap-0.5">
+                          <p className="text-[10px] font-mono text-error m-0">{w.wrong}× salah</p>
+                          <p className="font-jp text-base font-bold leading-snug text-base-content m-0 truncate">
+                            {w.kanji || w.kana}
+                          </p>
+                          <p className="text-[11px] text-base-content/65 m-0 truncate">{w.meaning}</p>
                         </div>
-                        <div className="text-base sm:text-lg font-bold text-ink font-japanese truncate">{w.kanji || w.kana}</div>
-                        <div className="text-[11px] text-muted truncate">{w.kana} • {w.romaji}</div>
-                      </div>
-                      <div className="text-[11px] font-semibold text-ink/90 border-t border-line/40 pt-1 truncate">
-                        {w.meaning}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Chapters Progress per Level */}
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2.5">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <div>
-                <h3 className="text-sm sm:text-base font-semibold text-ink">Progres Kosakata per Bab</h3>
-                <p className="text-[11px] leading-snug text-muted">Pantau tingkat penyelesaian dan akurasi per materi bab.</p>
-              </div>
-
-              {/* Level Switcher */}
-              <SlidingTabs
-                ariaLabel="Level Kosakata"
-                value={vocabLevel}
-                onChange={setVocabLevel}
-                className="inline-flex bg-pill border border-line rounded-xl p-1 self-start sm:self-auto"
-                indicatorClassName="bg-panel rounded-lg shadow-sm"
-                buttonClassName="px-4 py-1.5 rounded-lg text-xs font-bold"
-                activeButtonClassName="text-accent"
-                inactiveButtonClassName="text-muted hover:text-ink"
-                options={[
-                  { value: 'n5', label: 'JLPT N5' },
-                  { value: 'n4', label: 'JLPT N4' },
-                ]}
-              />
-            </div>
-
-            {(() => {
-              const startedChapters = activeChapters
-                .map((ch) => ({ ch, stats: getChapterStats(ch.words) }))
-                .filter(({ stats }) => stats.okCount + stats.noCount > 0)
-
-              if (startedChapters.length === 0) {
-                return (
-                  <div className="text-center py-8 px-4 bg-bg/40 border border-dashed border-line rounded-xl space-y-3">
-                    <p className="text-sm text-muted">
-                      Belum ada bab {vocabLevel.toUpperCase()} yang dikerjakan.
-                    </p>
-                    <Link
-                      to={`/vocab?level=${vocabLevel}`}
-                      className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 font-semibold rounded-xl no-underline"
-                    >
-                      Mulai Latihan Kosakata
-                    </Link>
+                      </Link>
+                    ))}
                   </div>
-                )
-              }
+                )}
 
-              return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {startedChapters.map(({ ch, stats }) => {
-                    const percentLearned = Math.round((stats.learned / ch.words.length) * 100) || 0
-
-                    return (
-                      <div key={ch.chapter} className="bg-bg/40 border border-line rounded-xl p-3 flex flex-col justify-between gap-2">
-                        <div>
-                          <div className="flex items-center justify-between text-[11px] text-muted mb-0.5">
-                            <span className="font-bold text-accent">Bab {ch.chapter}</span>
-                            <span>{ch.words.length} Kosakata</span>
+                <div className="card bg-base-100 border border-base-300 divide-y divide-base-300 overflow-hidden">
+                  {activeVocabChapters.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-base-content/60">
+                      Belum ada bab Kosakata {vocabLevel.toUpperCase()}.
+                    </div>
+                  ) : (
+                    activeVocabChapters.map((ch) => {
+                      const st = getChapterStats(ch.words)
+                      const pct = ch.words.length > 0 ? Math.round((st.mastered / ch.words.length) * 100) : 0
+                      return (
+                        <Link
+                          key={ch.chapter}
+                          to={`/vocab/${vocabLevel}/${ch.chapter}`}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-base-200/60 transition-colors no-underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-base-content truncate m-0">
+                              Bab {ch.chapter} · {ch.title}
+                            </p>
+                            <p className="text-[11px] text-base-content/60 m-0">
+                              {st.mastered}/{ch.words.length} hafal kuat
+                            </p>
                           </div>
-                          <h4 className="font-bold text-ink text-xs sm:text-sm truncate">{ch.title}</h4>
-                        </div>
-
-                        <div className="space-y-1.5 pt-1.5 border-t border-line/50">
-                          <div className="flex justify-between items-center text-[11px] text-muted">
-                            <span>Dipelajari: {stats.learned}/{ch.words.length} · Hafal: {stats.mastered}</span>
-                            <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
-                          </div>
-                          <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden border border-line/40">
-                            <div className="bg-accent h-full transition-all" style={{ width: `${percentLearned}%` }} />
-                          </div>
-                          <div className="flex justify-end pt-0.5">
-                            <Link
-                              to={`/vocab/${vocabLevel}/${ch.chapter}`}
-                              className="btn btn-xs bg-accent hover:opacity-90 text-white font-semibold rounded-lg no-underline inline-flex items-center gap-1"
-                            >
-                              <span>Lanjut</span>
-                              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <polyline points="9 18 15 12 9 6" />
-                              </svg>
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
+                          <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-primary shrink-0">
+                            {pct}%
+                          </span>
+                        </Link>
+                      )
+                    })
+                  )}
                 </div>
-              )
-            })()}
-          </div>
               </motion.div>
             )}
 
             {mainTab === 'kanji' && (
               <motion.div
                 key="tab-kanji"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-                className="space-y-4"
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16 }}
+                className="space-y-2.5"
               >
-              {/* KANJI ANALYTICS VIEW */}
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
-              <h3 className="text-sm sm:text-base font-semibold text-ink mb-0.5">Distribusi Tingkat Hafalan Kanji</h3>
-              <p className="text-[11px] leading-snug text-muted mb-2.5">
-                Pengelompokan Kanji berdasarkan seberapa kuat ingatan Anda.
-              </p>
-
-              <div className="stats stats-horizontal shadow w-full grid grid-cols-4 bg-pill/40 border border-line rounded-xl overflow-hidden">
-                <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                  <div className="stat-title text-muted text-[10px] sm:text-[11px] truncate">
-                    <span className="sm:hidden">Belum</span>
-                    <span className="hidden sm:inline">Belum Dipelajari</span>
-                  </div>
-                  <div className="stat-value text-ink text-lg sm:text-2xl font-black tabular-nums">{kanjiNone}</div>
-                  <div className="stat-desc text-muted text-[11px] hidden sm:block">Belum dibuka</div>
-                </div>
-
-                <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                  <div className="stat-title text-bad text-[10px] sm:text-[11px] truncate">
-                    <span className="sm:hidden">Ulangi</span>
-                    <span className="hidden sm:inline">Lemah / Ulangi</span>
-                  </div>
-                  <div className="stat-value text-bad text-lg sm:text-2xl font-black tabular-nums">{kanjiWeak}</div>
-                  <div className="stat-desc text-muted text-[11px] hidden sm:block">Perlu diulang segera</div>
-                </div>
-
-                <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                  <div className="stat-title text-[#e6a23c] text-[10px] sm:text-[11px] truncate">
-                    <span className="sm:hidden">Belajar</span>
-                    <span className="hidden sm:inline">Belajar / Berkembang</span>
-                  </div>
-                  <div className="stat-value text-[#e6a23c] text-lg sm:text-2xl font-black tabular-nums">{kanjiLearning + kanjiAlmost}</div>
-                  <div className="stat-desc text-muted text-[11px] hidden sm:block">Mulai hafal & berkembang</div>
-                </div>
-
-                <div className="stat px-1.5 py-2 sm:py-2.5 sm:px-4 min-w-0">
-                  <div className="stat-title text-ok text-[10px] sm:text-[11px] truncate">
-                    <span className="sm:hidden">Hafal</span>
-                    <span className="hidden sm:inline">Sudah Hafal Kuat</span>
-                  </div>
-                  <div className="stat-value text-ok text-lg sm:text-2xl font-black tabular-nums">{kanjiMastered}</div>
-                  <div className="stat-desc text-muted text-[11px] hidden sm:block">Ingatan jangka panjang</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Weak Kanji / Needs Review Section */}
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm">
-              <div className="flex items-center justify-between gap-3 mb-2.5">
-                <div>
-                  <h3 className="text-sm sm:text-base font-semibold text-ink">
-                    Kanji yang Perlu Diperhatikan {weakKanji.length > 0 ? `(${weakKanji.length})` : ''}
-                  </h3>
-                  <p className="text-[11px] leading-snug text-muted">
-                    Kanji yang sering salah saat latihan
-                  </p>
-                </div>
-
-                {weakKanji.length > 0 && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => weakKanjiScrollRef.current?.scrollBy({ left: -360, behavior: 'smooth' })}
-                      className="w-7 h-7 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
-                      title="Geser ke kiri"
-                      aria-label="Geser ke kiri"
-                    >
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <polyline points="15 18 9 12 15 6" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => weakKanjiScrollRef.current?.scrollBy({ left: 360, behavior: 'smooth' })}
-                      className="w-7 h-7 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors"
-                      title="Geser ke kanan"
-                      aria-label="Geser ke kanan"
-                    >
-                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                        <polyline points="9 18 15 12 9 6" />
-                      </svg>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {weakKanji.length === 0 ? (
-                <div className="py-4 text-center text-xs sm:text-sm text-muted bg-pill/30 rounded-xl border border-line/60">
-                  🎉 Bagus sekali! Belum ada Kanji yang sering salah.
-                </div>
-              ) : (
-                <div
-                  ref={weakKanjiScrollRef}
-                  className={`grid ${
-                    weakKanji.length > 5 ? 'grid-rows-2' : 'grid-rows-1'
-                  } grid-flow-col auto-cols-[160px] sm:auto-cols-[180px] gap-2.5 overflow-x-auto pb-1.5 scroll-smooth snap-x snap-mandatory`}
-                >
-                  {weakKanji.map((k) => {
-                    const s = kanjiStats[k.id]
-                    return (
-                      <div
-                        key={k.id}
-                        className="snap-start bg-pill/40 border border-line rounded-xl p-2.5 flex flex-col justify-between gap-1.5"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="text-[11px] font-bold text-accent">{k.level} Bab {k.chapter}</span>
-                            <span className="badge badge-soft badge-error badge-xs font-semibold">
-                              {s?.no ?? 0}x
-                            </span>
-                          </div>
-                          <div className="text-lg sm:text-xl font-medium text-ink font-japanese">{k.kanji}</div>
-                          <div className="text-[11px] text-muted truncate">On: {k.onyomi}</div>
-                        </div>
-                        <div className="text-[11px] font-semibold text-ink/90 border-t border-line/40 pt-1 truncate">
-                          {k.meaning}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Kanji Chapters Progress per Level */}
-            <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-sm space-y-2.5">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                <div>
-                  <h3 className="text-sm sm:text-base font-semibold text-ink">Progres Kanji per Bab</h3>
-                  <p className="text-[11px] leading-snug text-muted">Pantau tingkat penyelesaian dan akurasi per materi bab Kanji.</p>
-                </div>
-
-                {/* Level Switcher */}
                 <SlidingTabs
                   ariaLabel="Level Kanji"
                   value={kanjiLevel}
                   onChange={setKanjiLevel}
-                  className="inline-flex bg-pill border border-line rounded-xl p-1 self-start sm:self-auto"
-                  indicatorClassName="bg-panel rounded-lg shadow-sm"
-                  buttonClassName="px-3.5 py-1.5 rounded-lg text-xs font-bold"
-                  activeButtonClassName="text-accent"
-                  inactiveButtonClassName="text-muted hover:text-ink"
+                  size="sm"
                   options={[
-                    { value: 'n5', label: 'JLPT N5' },
-                    { value: 'n4', label: 'JLPT N4' },
+                    { value: 'n5', label: 'N5' },
+                    { value: 'n4', label: 'N4' },
                     { value: 'jft', label: 'JFT' },
                   ]}
                 />
-              </div>
 
-              {(() => {
-                const startedChapters = activeKanjiChapters
-                  .map((ch) => ({ ch, stats: getKanjiChapterStats(ch.items) }))
-                  .filter(({ stats }) => stats.okCount + stats.noCount > 0)
-
-                if (startedChapters.length === 0) {
-                  return (
-                    <div className="text-center py-8 px-4 bg-bg/40 border border-dashed border-line rounded-xl space-y-3">
-                      <p className="text-sm text-muted">
-                        Belum ada bab Kanji {kanjiLevel.toUpperCase()} yang dikerjakan.
-                      </p>
+                {weakKanji.length > 0 && (
+                  <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                    {weakKanji.map((k) => (
                       <Link
-                        to={`/kanji?level=${kanjiLevel}`}
-                        className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 font-semibold rounded-xl no-underline"
+                        key={k.id}
+                        to={`/kanji/${k.levelKey}/${k.chapter}`}
+                        className="card bg-base-100 border border-base-300 hover:border-error min-w-[130px] shrink-0 no-underline transition-colors"
                       >
-                        Mulai Latihan Kanji
-                      </Link>
-                    </div>
-                  )
-                }
-
-                return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                    {startedChapters.map(({ ch, stats }) => {
-                      const percentLearned = Math.round((stats.learned / ch.items.length) * 100) || 0
-
-                      return (
-                        <div key={`${ch.level}-${ch.chapter}`} className="bg-bg/40 border border-line rounded-xl p-3 flex flex-col justify-between gap-2">
-                          <div>
-                            <div className="flex items-center justify-between text-[11px] text-muted mb-0.5">
-                              <span className="font-bold text-accent">Bab {ch.chapter}</span>
-                              <span>{ch.items.length} Kanji</span>
-                            </div>
-                            <h4 className="font-bold text-ink text-xs sm:text-sm truncate">{ch.title}</h4>
-                          </div>
-
-                          <div className="space-y-1.5 pt-1.5 border-t border-line/50">
-                            <div className="flex justify-between items-center text-[11px] text-muted">
-                              <span>Dipelajari: {stats.learned}/{ch.items.length} · Hafal: {stats.mastered}</span>
-                              <span className="font-semibold text-ink">Akurasi: {stats.accuracy}%</span>
-                            </div>
-                            <div className="w-full bg-pill rounded-full h-1.5 overflow-hidden border border-line/40">
-                              <div className="bg-accent h-full transition-all" style={{ width: `${percentLearned}%` }} />
-                            </div>
-                            <div className="flex justify-end pt-0.5">
-                              <Link
-                                to={`/kanji/${kanjiLevel}/${ch.chapter}`}
-                                className="btn btn-xs bg-accent hover:opacity-90 text-white font-semibold rounded-lg no-underline inline-flex items-center gap-1"
-                              >
-                                <span>Lanjut</span>
-                                <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                  <polyline points="9 18 15 12 9 6" />
-                                </svg>
-                              </Link>
-                            </div>
-                          </div>
+                        <div className="card-body p-2.5 gap-0.5">
+                          <p className="text-[10px] font-mono text-error m-0">{k.wrong}× salah</p>
+                          <p className="font-jp text-xl font-bold leading-snug text-base-content m-0 truncate">
+                            {k.kanji}
+                          </p>
+                          <p className="text-[11px] text-base-content/65 m-0 truncate">{k.meaning}</p>
                         </div>
-                      )
-                    })}
+                      </Link>
+                    ))}
                   </div>
-                )
-              })()}
-            </div>
+                )}
+
+                <div className="card bg-base-100 border border-base-300 divide-y divide-base-300 overflow-hidden">
+                  {activeKanjiChapters.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-base-content/60">
+                      Belum ada bab Kanji {kanjiLevel.toUpperCase()}.
+                    </div>
+                  ) : (
+                    activeKanjiChapters.map((ch) => {
+                      const st = getKanjiChapterStats(ch.items)
+                      const pct = ch.items.length > 0 ? Math.round((st.mastered / ch.items.length) * 100) : 0
+                      return (
+                        <Link
+                          key={`${ch.level}-${ch.chapter}`}
+                          to={`/kanji/${kanjiLevel}/${ch.chapter}`}
+                          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-base-200/60 transition-colors no-underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-base-content truncate m-0">
+                              Bab {ch.chapter} · {ch.title}
+                            </p>
+                            <p className="text-[11px] text-base-content/60 m-0">
+                              {st.mastered}/{ch.items.length} hafal kuat
+                            </p>
+                          </div>
+                          <span className="font-mono tabular-nums text-xs sm:text-sm font-bold text-primary shrink-0">
+                            {pct}%
+                          </span>
+                        </Link>
+                      )
+                    })
+                  )}
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
-      )}
-    </div>
+        )}
+      </div>
+    </motion.div>
   )
 }

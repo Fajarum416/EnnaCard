@@ -10,6 +10,8 @@ interface SlidingTabsProps<T extends string> {
   value: T
   options: SlidingTabOption<T>[]
   onChange: (v: T) => void
+  size?: 'sm' | 'md'
+  fullWidth?: boolean
   className?: string
   indicatorClassName?: string
   buttonClassName?: string
@@ -18,18 +20,21 @@ interface SlidingTabsProps<T extends string> {
 }
 
 /**
- * Reusable segmented control / tab switcher with a smooth sliding active pill indicator.
+ * Reusable segmented control / tab switcher styled with DaisyUI v5 boxed tabs
+ * and a smooth sliding active indicator.
  */
 export function SlidingTabs<T extends string>({
   ariaLabel,
   value,
   options,
   onChange,
-  className = 'inline-flex shrink-0 bg-pill border border-line rounded-full p-0.5 sm:p-1',
-  indicatorClassName = 'bg-accent rounded-full shadow-sm',
-  buttonClassName = 'text-[13px] sm:text-[15px] font-medium px-3 py-1.5 sm:px-[22px] sm:py-2 rounded-full',
-  activeButtonClassName = 'text-white',
-  inactiveButtonClassName = 'text-muted hover:text-ink',
+  size = 'md',
+  fullWidth = false,
+  className,
+  indicatorClassName = 'bg-primary rounded-lg shadow-xs',
+  buttonClassName,
+  activeButtonClassName = 'text-primary-content font-semibold',
+  inactiveButtonClassName = 'text-base-content/70 hover:text-base-content hover:bg-base-200/70 font-medium',
 }: SlidingTabsProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null)
   const buttonRefs = useRef<Map<T, HTMLButtonElement>>(new Map())
@@ -64,8 +69,21 @@ export function SlidingTabs<T extends string>({
     return () => observer.disconnect()
   }, [updateIndicator])
 
+  const defaultContainer = `tabs tabs-box bg-base-100 border border-base-300 p-1 max-w-full overflow-x-auto no-scrollbar flex-nowrap items-center gap-1 ${
+    fullWidth ? 'flex w-full' : 'inline-flex'
+  } ${size === 'sm' ? 'tabs-xs' : 'tabs-sm'}`
+
+  const defaultButton = `tab whitespace-nowrap transition-colors cursor-pointer ${
+    fullWidth ? 'flex-1 justify-center' : 'shrink-0'
+  } ${size === 'sm' ? 'px-2.5' : 'px-3.5'}`
+
   return (
-    <div ref={containerRef} className={`relative ${className}`} role="group" aria-label={ariaLabel}>
+    <div
+      ref={containerRef}
+      className={`relative ${className ?? defaultContainer}`}
+      role="tablist"
+      aria-label={ariaLabel}
+    >
       {rect && (
         <span
           aria-hidden="true"
@@ -89,8 +107,14 @@ export function SlidingTabs<T extends string>({
               else buttonRefs.current.delete(o.value)
             }}
             type="button"
-            className={`relative z-10 border-0 bg-transparent cursor-pointer whitespace-nowrap transition-colors duration-200 ${buttonClassName} ${
-              isActive ? activeButtonClassName : inactiveButtonClassName
+            role="tab"
+            aria-selected={isActive}
+            className={`relative z-10 border-0 bg-transparent cursor-pointer whitespace-nowrap transition-colors duration-200 ${
+              buttonClassName ?? defaultButton
+            } ${
+              isActive
+                ? activeButtonClassName
+                : inactiveButtonClassName
             }`}
             onClick={() => onChange(o.value)}
           >

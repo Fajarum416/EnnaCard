@@ -26,7 +26,7 @@ import {
   type KanjiQuizPlan,
   type KanjiQuizStage,
 } from '../../lib/kanjiQuiz'
-import { getKanjiDisplaySize, getVocabMeaningSize } from '../../lib/cardTextSize'
+import { getKanjiDisplaySize } from '../../lib/cardTextSize'
 import {
   fireQuizConfetti,
   playQuizWinSound,
@@ -40,6 +40,8 @@ import { KanjiChoiceStage } from '../../components/kanji/KanjiChoiceStage'
 import { KanjiCompoundStage } from '../../components/kanji/KanjiCompoundStage'
 import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
 import { CachedImage } from '../../components/CachedImage'
+import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ConfirmModal } from '../../components/ui/Primitives'
 import { prefetchChapterMedia } from '../../lib/mediaCache'
 
 type PracticeMode = 'flashcard' | 'quiz'
@@ -447,13 +449,13 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
 
   if (!chapterData || chapterData.items.length === 0) {
     return (
-      <div className="w-full max-w-md mx-auto text-center py-16 space-y-4">
-        <h2 className="text-xl font-bold text-ink">Bab Kanji Tidak Ditemukan</h2>
-        <p className="text-sm text-muted">Data Kanji untuk level {validLevel.toUpperCase()} Bab {chapterNum} belum tersedia.</p>
+      <div className="w-full max-w-md mx-auto text-center py-12 space-y-3">
+        <h2 className="text-lg font-bold text-base-content m-0">Bab Kanji Tidak Ditemukan</h2>
+        <p className="text-xs text-base-content/65 m-0">Data Kanji untuk level {validLevel.toUpperCase()} Bab {chapterNum} belum tersedia.</p>
         <button
           type="button"
           onClick={() => navigate(backUrl)}
-          className="btn btn-outline border-line text-ink"
+          className="btn btn-outline border-base-300 btn-sm"
         >
           Kembali ke Daftar Bab
         </button>
@@ -463,68 +465,66 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
 
   if (!authLoading && !user && !isGuestChapterUnlocked(kanjiChapters, validLevel, chapterNum)) {
     return (
-      <div className="w-full max-w-md mx-auto bg-panel border border-line rounded-2xl p-6 text-center my-10 space-y-4 shadow-sm">
-        <div className="text-3xl">🔒</div>
-        <h2 className="text-lg sm:text-xl font-bold text-ink m-0">Bab Terkunci di Mode Tamu</h2>
-        <p className="text-xs sm:text-sm text-muted m-0 leading-relaxed">
-          Mode Tamu hanya membuka Bab 1 tiap level Kanji. Masuk dengan akun Google untuk membuka{' '}
-          <strong className="text-ink">{chapterData.title}</strong> dan menyimpan progres belajarmu.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
-          {onLogin && (
+      <div className="w-full max-w-md mx-auto card bg-base-100 border border-base-300 my-10">
+        <div className="card-body p-5 text-center gap-3">
+          <div className="text-3xl">🔒</div>
+          <h2 className="text-lg font-bold text-base-content m-0">Bab Terkunci di Mode Tamu</h2>
+          <p className="text-xs sm:text-sm text-base-content/65 m-0 leading-relaxed">
+            Mode Tamu hanya membuka Bab 1 tiap level Kanji. Masuk dengan akun Google untuk membuka{' '}
+            <strong className="text-base-content">{chapterData.title}</strong> dan menyimpan progres belajarmu.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
+            {onLogin && (
+              <button
+                type="button"
+                onClick={onLogin}
+                className="btn btn-primary btn-sm w-full sm:w-auto"
+              >
+                Masuk dengan Google
+              </button>
+            )}
             <button
               type="button"
-              onClick={onLogin}
-              className="btn btn-sm sm:btn-md w-full sm:w-auto bg-accent hover:opacity-90 text-white border-0 rounded-xl font-bold px-5 cursor-pointer"
+              onClick={() => navigate(backUrl)}
+              className="btn btn-outline border-base-300 btn-sm w-full sm:w-auto"
             >
-              Masuk dengan Google
+              Kembali ke Daftar Bab
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate(backUrl)}
-            className="btn btn-sm sm:btn-md w-full sm:w-auto btn-ghost border border-line text-ink rounded-xl px-4 cursor-pointer"
-          >
-            Kembali ke Daftar Bab
-          </button>
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full max-w-3xl mx-auto space-y-3">
       <KanjiCorrectOverlay triggerKey={correctPulseKey} />
-      {/* Top Bar: Navigation & Chapter Info */}
-      <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-line pb-3 sm:pb-4">
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
+      {/* Compact Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <Link
             to={backUrl}
             onClick={handleBackClick}
-            className="btn btn-sm sm:btn-md bg-panel border border-line text-ink hover:bg-pill rounded-lg sm:rounded-xl px-2 sm:px-4 font-semibold text-xs sm:text-base flex items-center gap-1.5 sm:gap-2 shrink-0 shadow-xs"
+            className="btn btn-outline border-base-300 btn-square btn-sm shrink-0 no-underline"
+            aria-label="Kembali ke Daftar Bab"
           >
-            <svg className="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            <span className="hidden sm:inline">Daftar Bab</span>
+            <ArrowLeft className="w-4 h-4" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-xl md:text-[26px] font-bold text-ink leading-tight truncate">
+            <h1 className="text-sm sm:text-base font-bold text-base-content leading-tight truncate m-0">
               {chapterData.title}
             </h1>
+            <p className="text-[10px] uppercase font-mono text-base-content/60 m-0">
+              {validLevel} · Bab {chapterNum}
+            </p>
           </div>
         </div>
 
-        {/* Mode Switcher: Flashcard (Review) vs Pilihan Ganda (Kuis) */}
         <SlidingTabs
           ariaLabel="Mode Latihan Kanji"
           value={practiceMode}
           onChange={handleModeChange}
-          className="inline-flex bg-pill p-0.5 sm:p-1 rounded-lg sm:rounded-xl border border-line shrink-0"
-          indicatorClassName="bg-accent rounded-md sm:rounded-lg shadow-xs"
-          buttonClassName="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-md sm:rounded-lg font-semibold text-[11px] sm:text-sm"
-          activeButtonClassName="text-white"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          size="sm"
           options={[
             { value: 'flashcard', label: 'Flashcard' },
             { value: 'quiz', label: 'Quiz' },
@@ -535,159 +535,159 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
       {practiceMode === 'quiz' && isQuizComplete ? (
         /* Layar Selesai Kuis */
         <motion.div
-          initial={{ opacity: 0, y: 16, scale: 0.98 }}
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-          className="bg-panel border border-line rounded-2xl p-3.5 sm:p-5 space-y-4 shadow-sm"
+          className="card bg-base-100 border border-base-300"
         >
-          <div className="text-center space-y-1">
-            <div className="text-2xl sm:text-3xl">🎉</div>
-            <h2 className="text-lg sm:text-xl font-bold text-ink">Quiz Selesai!</h2>
-            <p className="text-[11px] sm:text-xs text-muted">
-              Telah menyelesaikan Quiz Kanji {chapterData.title}.
-            </p>
-          </div>
-
-          <div className="stats stats-horizontal shadow w-full grid grid-cols-3 bg-pill/40 border border-line rounded-xl overflow-hidden">
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Benar</div>
-              <div className="stat-value text-success text-lg sm:text-2xl font-black tabular-nums">{sessionCorrect}</div>
+          <div className="card-body p-5 gap-4 text-center">
+            <div className="space-y-0.5">
+              <h2 className="text-lg font-bold text-base-content m-0">Quiz Selesai!</h2>
+              <p className="text-xs text-base-content/60 m-0">
+                Telah menyelesaikan Quiz Kanji {chapterData.title}.
+              </p>
             </div>
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Salah</div>
-              <div className="stat-value text-error text-lg sm:text-2xl font-black tabular-nums">{sessionIncorrect}</div>
-            </div>
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Akurasi</div>
-              <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{accuracy}%</div>
-            </div>
-          </div>
 
-          <SessionXpBadge
-            module="kanji"
-            totalCards={totalReviewed}
-            correctCards={sessionCorrect}
-          />
+            {quizStickerUrl && (
+              <motion.div
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                className="flex justify-center"
+              >
+                <img
+                  src={quizStickerUrl}
+                  alt="Stiker hasil Quiz Kanji"
+                  onError={() => setFailedStickerUrl(quizStickerUrl)}
+                  className="w-20 h-20 rounded-box object-contain"
+                />
+              </motion.div>
+            )}
 
-          {quizStickerUrl && (
-            <motion.div
-              initial={{ scale: 0.75, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 320, damping: 22 }}
-              className="flex justify-center pt-1"
-            >
-              <img
-                src={quizStickerUrl}
-                alt="Stiker hasil Quiz Kanji"
-                onError={() => setFailedStickerUrl(quizStickerUrl)}
-                className="w-36 h-36 sm:w-44 sm:h-44 object-contain"
-              />
-            </motion.div>
-          )}
-
-          {nextDueInfo && (
-            <div className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">
-              <span>
-                Review berikutnya dijadwalkan dalam <strong className="text-accent">{nextDueInfo.label}</strong>
-              </span>
-            </div>
-          )}
-
-          {quizMistakes.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-xs sm:text-sm font-bold text-ink">
-                Kanji yang Masih Salah ({quizMistakes.length})
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                {quizMistakes.map((item) => (
-                  <div
-                    key={item.id}
-                    className="bg-pill/40 border border-error/30 rounded-xl p-2.5 flex items-center gap-2.5"
-                  >
-                    <div className="text-xl sm:text-2xl font-medium text-ink font-japanese shrink-0 whitespace-nowrap min-w-9 text-center">
-                      {item.kanji}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs sm:text-sm font-bold text-accent font-meaning truncate">{item.meaning}</div>
-                      <div className="text-[11px] text-muted truncate">On: {item.onyomi}</div>
-                      <div className="text-[11px] text-muted truncate">Kun: {item.kunyomi}</div>
-                    </div>
-                  </div>
-                ))}
+            <div className="stats stats-horizontal bg-base-200 border border-base-300 w-full">
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Benar</div>
+                <div className="stat-value text-success text-lg font-mono tabular-nums">{sessionCorrect}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Salah</div>
+                <div className="stat-value text-error text-lg font-mono tabular-nums">{sessionIncorrect}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Akurasi</div>
+                <div className="stat-value text-primary text-lg font-mono tabular-nums">{accuracy}%</div>
               </div>
             </div>
-          )}
 
-          <div className="flex flex-nowrap items-center justify-center gap-1.5 sm:gap-2 pt-1 overflow-x-auto no-scrollbar">
+            <SessionXpBadge module="kanji" totalCards={totalReviewed} correctCards={sessionCorrect} />
+
+            {nextDueInfo && (
+              <div className="alert alert-info alert-soft py-2 px-3 text-xs flex justify-center text-center">
+                <span>
+                  Review berikutnya dalam <strong className="font-mono">{nextDueInfo.label}</strong>
+                </span>
+              </div>
+            )}
+
             {quizMistakes.length > 0 && (
+              <div className="space-y-2 text-left border-t border-base-300 pt-3">
+                <h3 className="text-xs font-semibold text-base-content m-0">
+                  Kanji yang Masih Salah ({quizMistakes.length})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {quizMistakes.map((item) => (
+                    <div
+                      key={item.id}
+                      className="rounded-lg bg-error/10 border border-error/25 p-2.5 flex items-center gap-2.5"
+                    >
+                      <div className="text-xl font-bold text-base-content font-jp shrink-0 min-w-8 text-center">
+                        {item.kanji}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-error truncate">{item.meaning}</div>
+                        <div className="text-[11px] text-base-content/65 truncate">
+                          On: {item.onyomi || '-'} · Kun: {item.kunyomi || '-'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {quizMistakes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleRestartQuiz(true)}
+                  className="btn btn-primary btn-sm"
+                >
+                  Ulangi yang Salah ({quizMistakes.length})
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleRestartQuiz(true)}
-                className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer"
+                onClick={() => handleRestartQuiz(false)}
+                className="btn btn-outline border-base-300 btn-sm"
               >
-                Ulangi yang Salah ({quizMistakes.length})
+                Ulangi Semua
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => handleRestartQuiz(false)}
-              className="btn btn-xs sm:btn-sm btn-outline border-line text-ink hover:bg-pill rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-semibold whitespace-nowrap cursor-pointer"
-            >
-              Ulangi Semua Soal
-            </button>
-            <Link
-              to={backUrl}
-              className="btn btn-xs sm:btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-xl px-2.5 sm:px-4 text-[11px] sm:text-xs font-semibold whitespace-nowrap"
-            >
-              Daftar Bab
-            </Link>
+              <Link
+                to={backUrl}
+                className="btn btn-outline border-base-300 btn-sm no-underline"
+              >
+                Daftar Bab
+              </Link>
+            </div>
           </div>
         </motion.div>
       ) : practiceMode === 'quiz' && isDueOnlyQuiz && quizPlan && quizPlan.stages.length === 0 ? (
         /* Layar Kosong Ketika Semua Kanji Jatuh Tempo Sudah Selesai */
-        <div className="bg-panel border border-line rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-sm">
-          <div className="text-3xl sm:text-4xl">🎉</div>
-          <div className="space-y-1">
-            <h2 className="text-lg sm:text-xl font-bold text-ink">Semua Kanji Jatuh Tempo Selesai!</h2>
-            <p className="text-xs sm:text-sm text-muted max-w-md mx-auto">
-              Tidak ada Kanji di {chapterData.title} yang perlu diulang saat ini.
-            </p>
-          </div>
-          {nextDueInfo && (
-            <div className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">
-              <span>
-                Jadwal review berikutnya dalam <strong className="text-accent">{nextDueInfo.label}</strong>
-              </span>
+        <div className="card bg-base-100 border border-base-300">
+          <div className="card-body p-6 text-center items-center gap-3">
+            <div className="text-3xl">🎉</div>
+            <div className="space-y-1">
+              <h2 className="text-lg font-bold text-base-content m-0">Semua Kanji Jatuh Tempo Selesai!</h2>
+              <p className="text-xs text-base-content/65 max-w-md mx-auto m-0">
+                Tidak ada Kanji di {chapterData.title} yang perlu diulang saat ini.
+              </p>
             </div>
-          )}
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => handleRestartQuiz(false)}
-              className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-4 font-bold cursor-pointer"
-            >
-              Mulai Quiz 1 Bab Penuh
-            </button>
-            <Link
-              to={backUrl}
-              className="btn btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-xl px-4 font-semibold"
-            >
-              Daftar Bab
-            </Link>
+            {nextDueInfo && (
+              <div className="alert alert-info alert-soft py-2 px-3 text-xs flex justify-center text-center">
+                <span>
+                  Jadwal review berikutnya dalam <strong className="font-mono">{nextDueInfo.label}</strong>
+                </span>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => handleRestartQuiz(false)}
+                className="btn btn-primary btn-sm"
+              >
+                Mulai Quiz 1 Bab Penuh
+              </button>
+              <Link
+                to={backUrl}
+                className="btn btn-outline border-base-300 btn-sm no-underline"
+              >
+                Daftar Bab
+              </Link>
+            </div>
           </div>
         </div>
       ) : practiceMode === 'quiz' && quizPlan ? (
         /* Mode Kuiz Bertahap 3-Tahap */
-        <div className="space-y-4 overflow-x-clip -mx-4 px-4 sm:-mx-8 sm:px-8">
+        <div className="space-y-3 overflow-x-clip">
           {isDueOnlyQuiz && (
-            <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-accent/10 border border-accent/25 text-xs text-ink">
-              <span className="font-semibold text-accent">
+            <div role="alert" className="alert alert-info alert-soft py-2 px-3 flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold">
                 Ulang Jatuh Tempo ({quizPlan.choiceItems.length} Kanji)
               </span>
               <button
                 type="button"
                 onClick={() => handleRestartQuiz(false)}
-                className="text-muted hover:text-ink underline bg-transparent border-0 cursor-pointer text-xs p-0"
+                className="btn btn-ghost btn-xs underline"
               >
                 Latih 1 Bab Penuh
               </button>
@@ -785,235 +785,168 @@ export default function KanjiPractice({ onLogin }: { onLogin?: () => void }) {
           ) : null}
         </div>
       ) : (
-        <>
-          {/* Flashcard / Quiz Card Container */}
-          <div className="overflow-hidden">
+        <div className="w-full max-w-xl mx-auto min-h-[calc(100dvh-180px)] flex flex-col justify-center gap-3 pb-2">
+          {/* Kanji Flashcard */}
+          <div className="flip-3d-scene w-full">
             <AnimatePresence mode="wait">
               <motion.div
                 key={`${currentItem?.id ?? 'none'}-${currentIndex}-${sessionCorrect + sessionIncorrect}`}
-                initial={{ opacity: 0, x: 28, scale: 0.98 }}
+                initial={{ opacity: 0, x: 24, scale: 0.98 }}
                 animate={{ opacity: 1, x: 0, scale: 1 }}
-                exit={{ opacity: 0, x: -28, scale: 0.98 }}
+                exit={{ opacity: 0, x: -24, scale: 0.98 }}
                 transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-                role={practiceMode === 'flashcard' ? 'button' : undefined}
-                tabIndex={practiceMode === 'flashcard' ? 0 : undefined}
-                onClick={() => {
-                  if (practiceMode === 'flashcard') setIsFlipped(!isFlipped)
-                }}
+                role="button"
+                tabIndex={0}
+                onClick={() => setIsFlipped(!isFlipped)}
                 onKeyDown={(e) => {
-                  if (practiceMode === 'flashcard' && (e.key === ' ' || e.key === 'Enter')) {
+                  if (e.key === ' ' || e.key === 'Enter') {
                     e.preventDefault()
                     setIsFlipped(!isFlipped)
                   }
                 }}
-                className={`relative w-full bg-panel border-2 border-line rounded-3xl flex flex-col justify-between text-center shadow-sm select-none transition-colors overflow-hidden ${
-                  practiceMode === 'flashcard'
-                    ? 'h-[430px] sm:h-[470px] md:h-[520px] p-4 sm:p-8 hover:border-accent/40 cursor-pointer'
-                    : 'h-[260px] sm:h-[310px] md:h-[350px] p-4 sm:p-8'
+                className={`relative w-full h-[360px] sm:h-[400px] card bg-base-100 border select-none transition-colors cursor-pointer overflow-hidden ${
+                  isFlipped ? 'border-primary/50' : 'border-base-300 hover:border-primary/40'
                 }`}
               >
-            {/* Top Bar */}
-            <div className="w-full grid grid-cols-3 items-center text-xs text-muted mb-2 sm:mb-3 shrink-0">
-              <div className="justify-self-start">
-                <span className="badge badge-soft badge-primary badge-sm font-semibold">
-                  {validLevel.toUpperCase()}
-                </span>
-              </div>
-
-              <div className="justify-self-center">
-                {practiceMode === 'flashcard' && (
-                  <span className="text-sm font-bold text-ink tabular-nums">
-                    {currentIndex + 1} <span className="font-normal text-muted">/ {totalCards}</span>
-                  </span>
-                )}
-              </div>
-
-              <div className="justify-self-end">
-                {practiceMode === 'flashcard' ? (
-                  <span className="flex items-center gap-1 font-medium text-muted whitespace-nowrap">
-                    <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-                    </svg>
-                    <span>{isFlipped ? 'Arti & Bacaan' : 'Klik untuk membalik'}</span>
-                  </span>
-                ) : (
-                  <span className="font-medium text-muted whitespace-nowrap">
-                    Quiz Pilihan Ganda
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* 3D Flipping Content */}
-            <div className="flip-3d-scene w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden">
-              <div
-                className={`grid [grid-template-areas:'stack'] place-items-center w-full transition-transform duration-500 flip-3d-inner ${
-                  practiceMode === 'flashcard' && isFlipped ? 'is-flipped' : ''
-                }`}
-              >
-                {/* Sisi Depan (Huruf Kanji) */}
-                <div
-                  aria-hidden={practiceMode === 'flashcard' && isFlipped}
-                  className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center w-full px-2 ${
-                    practiceMode === 'flashcard' && isFlipped ? 'flip-3d-face-hidden' : ''
-                  }`}
-                >
-                  <div
-                    className={`${getKanjiDisplaySize(currentItem?.kanji)} font-normal text-ink tracking-wide font-japanese leading-tight max-w-full ${
-                      (currentItem?.kanji?.trim().length ?? 0) <= 9 ? 'whitespace-nowrap' : 'break-words'
-                    }`}
-                  >
-                    {currentItem?.kanji}
+                <div className="card-body p-4 sm:p-6 justify-between text-center h-full">
+                  {/* Top Bar */}
+                  <div className="flex items-center justify-between text-[11px] text-base-content/60 shrink-0">
+                    <span className="badge badge-soft badge-primary badge-xs font-semibold">
+                      {validLevel.toUpperCase()}
+                    </span>
+                    <span className="font-mono font-bold text-base-content tabular-nums">
+                      {currentIndex + 1}<span className="font-normal text-base-content/55">/{totalCards}</span>
+                    </span>
+                    <span>{isFlipped ? 'Arti & Bacaan' : 'Ketuk untuk balik'}</span>
                   </div>
-                </div>
 
-                {/* Sisi Belakang (Ilustrasi, Arti, Onyomi, Kunyomi & Contoh Singkat) */}
-                <div
-                  aria-hidden={!(practiceMode === 'flashcard' && isFlipped)}
-                  className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center space-y-2.5 sm:space-y-3 w-full px-2 sm:px-6 ${
-                    !(practiceMode === 'flashcard' && isFlipped) ? 'flip-3d-face-hidden' : ''
-                  }`}
-                >
-                  <div className={`flex flex-col ${currentItem?.image ? 'sm:flex-row' : ''} items-center justify-center gap-3 sm:gap-5 w-full max-w-2xl`}>
-                    {currentItem?.image && (
-                      <div className="shrink-0">
-                        <CachedImage
-                          src={currentItem.image}
-                          alt={`Ilustrasi ${currentItem.kanji}`}
-                          className="w-44 h-44 sm:w-52 sm:h-52 md:w-60 md:h-60 rounded-2xl object-cover border-2 border-line bg-bg shadow-sm"
-                        />
-                      </div>
-                    )}
-
-                    <div className="flex flex-col items-center sm:items-start justify-center space-y-2 min-w-0">
-                      <div className="flex items-baseline justify-center sm:justify-start gap-2.5 flex-wrap">
-                        <span className="text-3xl sm:text-5xl font-medium text-ink font-japanese">
+                  {/* 3D Flipping Content */}
+                  <div className="flip-3d-scene w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+                    <div
+                      className={`grid [grid-template-areas:'stack'] place-items-center w-full h-full transition-transform duration-500 flip-3d-inner ${
+                        isFlipped ? 'is-flipped' : ''
+                      }`}
+                    >
+                      {/* Front */}
+                      <div
+                        aria-hidden={isFlipped}
+                        className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center w-full px-2 ${
+                          isFlipped ? 'flip-3d-face-hidden' : ''
+                        }`}
+                      >
+                        <div className={`${getKanjiDisplaySize(currentItem?.kanji)} font-jp text-7xl sm:text-8xl font-bold text-base-content leading-none`}>
                           {currentItem?.kanji}
-                        </span>
-                        <span className={`${getVocabMeaningSize(currentItem?.meaning)} font-extrabold text-accent font-meaning leading-snug break-words`}>
-                          {currentItem?.meaning}
-                        </span>
+                        </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 sm:gap-2 text-xs sm:text-sm">
-                        <span className="px-2.5 py-1 rounded-lg bg-pill border border-line text-ink">
-                          <span className="font-bold text-muted mr-1">On:</span>
-                          <span className="font-japanese font-semibold">{currentItem?.onyomi || '-'}</span>
-                        </span>
-                        <span className="px-2.5 py-1 rounded-lg bg-pill border border-line text-ink">
-                          <span className="font-bold text-muted mr-1">Kun:</span>
-                          <span className="font-japanese font-semibold">{currentItem?.kunyomi || '-'}</span>
-                        </span>
-                      </div>
+                      {/* Back */}
+                      <div
+                        aria-hidden={!isFlipped}
+                        className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center space-y-2.5 w-full px-1 overflow-y-auto max-h-full ${
+                          !isFlipped ? 'flip-3d-face-hidden' : ''
+                        }`}
+                      >
+                        <div className={`grid ${currentItem?.image ? 'grid-cols-12' : 'grid-cols-1'} gap-3 items-center w-full text-left`}>
+                          {currentItem?.image && (
+                            <div className="col-span-4">
+                              <CachedImage
+                                src={currentItem.image}
+                                alt={`Ilustrasi ${currentItem.kanji}`}
+                                className="w-full h-20 sm:h-24 rounded-box object-cover border border-base-300 bg-base-200"
+                              />
+                            </div>
+                          )}
+                          <div className={`${currentItem?.image ? 'col-span-8' : 'col-span-1 text-center'} space-y-1 min-w-0`}>
+                            <div className={`flex items-baseline gap-2 flex-wrap ${currentItem?.image ? '' : 'justify-center'}`}>
+                              <span className="text-2xl sm:text-3xl font-bold font-jp text-base-content">
+                                {currentItem?.kanji}
+                              </span>
+                              <span className="text-base sm:text-lg font-bold text-primary leading-snug">
+                                {currentItem?.meaning}
+                              </span>
+                            </div>
+                            <div className={`flex flex-wrap gap-1.5 text-[11px] ${currentItem?.image ? '' : 'justify-center'}`}>
+                              <span className="badge badge-soft badge-neutral badge-sm gap-1 font-normal">
+                                <span className="font-semibold text-base-content/60">On:</span>
+                                <span className="font-jp">{currentItem?.onyomi || '-'}</span>
+                              </span>
+                              <span className="badge badge-soft badge-neutral badge-sm gap-1 font-normal">
+                                <span className="font-semibold text-base-content/60">Kun:</span>
+                                <span className="font-jp">{currentItem?.kunyomi || '-'}</span>
+                              </span>
+                            </div>
+                          </div>
+                        </div>
 
-                      {currentItem?.mnemonic && (
-                        <p className="text-xs sm:text-sm text-muted italic m-0 text-center sm:text-left">
-                          💡 {currentItem.mnemonic}
-                        </p>
-                      )}
+                        {currentItem?.mnemonic && (
+                          <div className="w-full rounded-box bg-base-200 p-2.5 text-[11px] sm:text-xs text-base-content/75 text-left">
+                            {currentItem.mnemonic}
+                          </div>
+                        )}
+
+                        {currentItem?.examples && currentItem.examples.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 w-full text-left">
+                            {currentItem.examples.slice(0, 2).map((ex, idx) => (
+                              <div key={idx} className="px-2.5 py-1.5 rounded-box bg-base-200/70 text-[11px]">
+                                <span className="font-bold font-jp">{ex.word}</span>{' '}
+                                <span className="text-base-content/60 font-jp">({ex.reading})</span>
+                                <p className="text-primary font-medium m-0 truncate">{ex.meaning}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
-
-                  {currentItem?.examples && currentItem.examples.length > 0 && (
-                    <div className="pt-2 border-t border-line/60 w-full max-w-2xl flex flex-wrap items-center justify-center gap-2">
-                      {currentItem.examples.slice(0, 2).map((ex, idx) => (
-                        <div
-                          key={idx}
-                          className="px-3 py-1 rounded-xl bg-pill/50 border border-line/70 text-xs sm:text-sm text-ink"
-                        >
-                          <span className="font-medium font-japanese">{ex.word}</span>{' '}
-                          <span className="text-muted font-japanese">({ex.reading})</span>{' '}
-                          <span className="text-accent font-semibold font-meaning">— {ex.meaning}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
                 </div>
-              </div>
-            </div>
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {/* Control Buttons */}
-          <div className="space-y-3">
-            {/* Navigation Next / Prev */}
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={handlePrev}
-                className="flex-1 h-11 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-                <span>Sebelumnya</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsFlipped(!isFlipped)}
-                className="h-11 px-5 rounded-xl bg-panel border border-line text-ink font-semibold text-sm flex items-center justify-center gap-1.5 cursor-pointer hover:border-accent transition-colors"
-              >
-                <span>Flip</span>
-                <span className="text-xs text-muted hidden sm:inline">(Spasi)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleNext}
-                className="flex-1 h-11 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-              >
-                <span>Berikutnya</span>
-                <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Modal Konfirmasi Keluar dari Quiz */}
-      <dialog id="confirm_exit_kanji_quiz_modal" className={`modal ${confirmExitAction !== null ? 'modal-open' : ''}`}>
-        <div className="modal-box bg-panel border border-line text-ink max-w-md">
-          <h3 className="font-bold text-lg text-ink">Quiz Sedang Berjalan</h3>
-          <p className="py-3 text-sm text-muted">
-            {quizPlan ? (
-              <>
-                Anda sedang di{' '}
-                <strong className="text-ink">
-                  Tahap {Math.max(1, quizPlan.stages.indexOf(transitionNextStage ?? activeStage) + 1)} dari{' '}
-                  {quizPlan.stages.length}
-                </strong>{' '}
-                (akurasi sementara <strong className="text-ink">{accuracy}%</strong>). Jika keluar sekarang, sesi Quiz
-                ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?
-              </>
-            ) : (
-              'Jika keluar sekarang, sesi Quiz ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?'
-            )}
-          </p>
-          <div className="modal-action border-t border-line pt-3 flex gap-2">
+          {/* Navigation Controls */}
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              className="btn btn-sm sm:btn-md btn-ghost border border-line text-ink hover:bg-pill font-semibold rounded-xl cursor-pointer"
-              onClick={() => setConfirmExitAction(null)}
+              onClick={handlePrev}
+              className="btn btn-outline border-base-300 btn-md flex-1 gap-1 whitespace-nowrap"
             >
-              Lanjut Quiz
+              <ChevronLeft className="w-4 h-4 shrink-0" />
+              <span>Sebelumnya</span>
             </button>
             <button
               type="button"
-              className="btn btn-sm sm:btn-md bg-error hover:opacity-90 text-white border-0 font-semibold rounded-xl cursor-pointer"
-              onClick={handleConfirmExit}
+              onClick={() => setIsFlipped(!isFlipped)}
+              className="btn btn-primary btn-md px-5 whitespace-nowrap"
             >
-              Ya, Keluar Quiz
+              Flip
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              className="btn btn-outline border-base-300 btn-md flex-1 gap-1 whitespace-nowrap"
+            >
+              <span>Berikutnya</span>
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           </div>
         </div>
-        <form method="dialog" className="modal-backdrop" onClick={() => setConfirmExitAction(null)}>
-          <button>close</button>
-        </form>
-      </dialog>
+      )}
+
+      {/* Modal Konfirmasi Keluar dari Quiz */}
+      <ConfirmModal
+        open={confirmExitAction !== null}
+        title="Quiz Sedang Berjalan"
+        description={
+          quizPlan
+            ? `Kamu sedang di Tahap ${Math.max(1, quizPlan.stages.indexOf(transitionNextStage ?? activeStage) + 1)} dari ${quizPlan.stages.length} (akurasi sementara ${accuracy}%). Jika keluar sekarang, sesi Quiz ini tidak akan tercatat. Yakin ingin keluar?`
+            : 'Jika keluar sekarang, sesi Quiz ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?'
+        }
+        confirmLabel="Ya, Keluar Quiz"
+        cancelLabel="Lanjut Quiz"
+        danger
+        onCancel={() => setConfirmExitAction(null)}
+        onConfirm={handleConfirmExit}
+      />
     </div>
   )
 }

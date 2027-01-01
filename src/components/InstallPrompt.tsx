@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Download, X } from 'lucide-react'
 import { isNativeApp } from '../lib/capacitor'
 
 export function InstallPrompt() {
@@ -52,41 +53,55 @@ export function InstallPrompt() {
 
   if (showIOS) {
     return (
-      <div className="bg-panel border border-accent rounded-xl px-4 py-3 my-3 mx-auto max-w-[1240px] flex items-center justify-between gap-3 text-[13px]">
-        <div>
-          <strong>Pasang EnnaCard di iPhone/iPad:</strong> Ketuk tombol <strong>Bagikan</strong>{' '}
-          <span className="text-base">⎋</span> di Safari, lalu pilih <strong>Tambah ke Layar Utama</strong> [+] untuk
-          akses offline cepat.
+      <div className="mb-3">
+        <div role="alert" className="alert bg-base-100 border border-primary/35 shadow-sm py-2.5 px-3 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Download className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0 text-xs leading-snug text-base-content">
+            <strong>Pasang EnnaCard di iPhone/iPad:</strong> Ketuk <strong>Bagikan</strong> (⎋) di Safari, lalu pilih{' '}
+            <strong>Tambah ke Layar Utama</strong> untuk akses offline cepat.
+          </div>
+          <button
+            type="button"
+            onClick={dismissIOS}
+            className="btn btn-ghost btn-xs btn-square shrink-0"
+            aria-label="Tutup banner"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="bg-transparent border-0 text-accent font-semibold text-[13px] cursor-pointer px-1.5 py-1 whitespace-nowrap hover:underline"
-          onClick={dismissIOS}
-        >
-          Tutup ✕
-        </button>
       </div>
     )
   }
 
   if (deferredPrompt) {
     return (
-      <div className="bg-panel border border-line rounded-xl px-4 py-2.5 my-3 mx-auto max-w-[1240px] flex items-center justify-between gap-3 text-[13px]">
-        <div>Pasang EnnaCard sebagai aplikasi untuk latihan offline yang lancar.</div>
-        <div className="flex items-center gap-2">
+      <div className="mb-3">
+        <div role="alert" className="alert bg-base-100 border border-base-300 shadow-sm py-2.5 px-3 flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Download className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold m-0 text-base-content">Pasang EnnaCard</p>
+            <p className="text-[11px] text-base-content/60 truncate m-0">
+              Akses cepat offline di layar utama
+            </p>
+          </div>
           <button
             type="button"
-            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-xs px-3.5 py-1.5 cursor-pointer transition-all"
             onClick={handleInstallClick}
+            className="btn btn-primary btn-xs whitespace-nowrap"
           >
-            Pasang Aplikasi
+            Pasang
           </button>
           <button
             type="button"
-            className="bg-transparent border-0 text-muted text-[13px] cursor-pointer px-1.5 py-1 underline hover:text-ink"
             onClick={() => setDeferredPrompt(null)}
+            className="btn btn-ghost btn-xs btn-square shrink-0"
+            aria-label="Tutup banner"
           >
-            Nanti
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowRight, CheckCircle2, Circle } from 'lucide-react'
 import {
   DAILY_FULL_XP_CORRECT,
   DAILY_MAX_BONUSES,
@@ -15,107 +16,94 @@ export interface DailyXpStatusData {
   todayBonuses: number
 }
 
-function QuotaBar({
-  label,
-  valueLabel,
-  percent,
-  barClass,
-  done,
-}: {
-  label: string
-  valueLabel: string
-  percent: number
-  barClass: string
-  done?: boolean
-}) {
-  const safePct = Math.max(0, Math.min(100, percent))
+export function DailyXpQuotaBars({ status }: { status: DailyXpStatusData }) {
+  const { todayCorrect, todayFlashcardXp, todayBonuses } = status
+  const isQuizFull = todayCorrect >= DAILY_REDUCED_XP_CORRECT
+  const isQuizIn30 = !isQuizFull && todayCorrect >= DAILY_FULL_XP_CORRECT
+  const quizLeftFull = Math.max(0, DAILY_FULL_XP_CORRECT - todayCorrect)
+  const reducedSpan = DAILY_REDUCED_XP_CORRECT - DAILY_FULL_XP_CORRECT
+  const quizLeft30 = Math.max(0, DAILY_REDUCED_XP_CORRECT - todayCorrect)
+  const quizValue = isQuizFull ? 0 : isQuizIn30 ? quizLeft30 : quizLeftFull
+  const quizMax = isQuizIn30 ? reducedSpan : DAILY_FULL_XP_CORRECT
+
+  const bonusLeft = Math.max(0, DAILY_MAX_BONUSES - todayBonuses)
+  const isBonusFull = bonusLeft === 0
+
+  const flashLeft = Math.max(0, DAILY_MAX_FLASHCARD_XP - todayFlashcardXp)
+  const isFlashFull = flashLeft === 0
+
   return (
-    <div className="flex flex-col gap-1 min-w-0">
-      <div className="flex items-center justify-between gap-1">
-        <span className="text-[10.5px] sm:text-xs font-bold text-ink truncate">{label}</span>
-        {done ? (
-          <span className="text-[9.5px] sm:text-[10px] font-bold text-error bg-error/10 border border-error/30 px-1.5 py-0.5 rounded-md leading-none whitespace-nowrap shrink-0">
-            Kuota habis
-          </span>
-        ) : (
-          <span className="text-[10.5px] sm:text-[11px] font-extrabold tabular-nums text-ink shrink-0">
-            {valueLabel}
-          </span>
-        )}
+    <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs">
+          <span className="font-medium text-base-content/80 truncate">Quiz</span>
+          {isQuizFull ? (
+            <span className="text-error font-semibold whitespace-nowrap">Habis</span>
+          ) : (
+            <span className="font-mono tabular-nums text-base-content/60 whitespace-nowrap">
+              {isQuizIn30 ? `${quizLeft30} (30%)` : `${quizLeftFull}/${DAILY_FULL_XP_CORRECT}`}
+            </span>
+          )}
+        </div>
+        <progress
+          className={`progress w-full h-1.5 ${
+            isQuizFull ? 'progress-error' : isQuizIn30 ? 'progress-warning' : 'progress-primary'
+          }`}
+          value={quizValue}
+          max={quizMax}
+        />
       </div>
-      <div className="w-full h-1.5 rounded-full bg-pill overflow-hidden">
-        <div
-          className={`h-full rounded-full transition-all duration-300 ${barClass}`}
-          style={{ width: `${safePct}%` }}
+
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs">
+          <span className="font-medium text-base-content/80 truncate">Bonus</span>
+          {isBonusFull ? (
+            <span className="text-error font-semibold whitespace-nowrap">Habis</span>
+          ) : (
+            <span className="font-mono tabular-nums text-base-content/60 whitespace-nowrap">
+              {bonusLeft}/{DAILY_MAX_BONUSES}
+            </span>
+          )}
+        </div>
+        <progress
+          className={`progress w-full h-1.5 ${isBonusFull ? 'progress-error' : 'progress-success'}`}
+          value={bonusLeft}
+          max={DAILY_MAX_BONUSES}
+        />
+      </div>
+
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs">
+          <span className="font-medium text-base-content/80 truncate">Kartu</span>
+          {isFlashFull ? (
+            <span className="text-error font-semibold whitespace-nowrap">Habis</span>
+          ) : (
+            <span className="font-mono tabular-nums text-base-content/60 whitespace-nowrap">
+              {flashLeft}/{DAILY_MAX_FLASHCARD_XP}
+            </span>
+          )}
+        </div>
+        <progress
+          className={`progress w-full h-1.5 ${isFlashFull ? 'progress-error' : 'progress-accent'}`}
+          value={flashLeft}
+          max={DAILY_MAX_FLASHCARD_XP}
         />
       </div>
     </div>
   )
 }
 
-export function DailyXpQuotaBars({ status }: { status: DailyXpStatusData }) {
-  const { todayCorrect, todayFlashcardXp, todayBonuses } = status
-  const isQuizFull = todayCorrect >= DAILY_REDUCED_XP_CORRECT
-  const isQuizIn30 = !isQuizFull && todayCorrect >= DAILY_FULL_XP_CORRECT
-  const quizLeftFull = Math.max(0, DAILY_FULL_XP_CORRECT - todayCorrect)
-  const quizLeft30 = Math.max(0, DAILY_REDUCED_XP_CORRECT - todayCorrect)
-  const quizValueLabel = isQuizFull
-    ? 'Habis'
-    : isQuizIn30
-      ? `${quizLeft30}/${DAILY_REDUCED_XP_CORRECT - DAILY_FULL_XP_CORRECT}`
-      : `${quizLeftFull}/${DAILY_FULL_XP_CORRECT}`
-  const quizPct = isQuizFull
-    ? 0
-    : isQuizIn30
-      ? (quizLeft30 / (DAILY_REDUCED_XP_CORRECT - DAILY_FULL_XP_CORRECT)) * 100
-      : (quizLeftFull / DAILY_FULL_XP_CORRECT) * 100
-  const quizBarClass = isQuizFull
-    ? 'bg-muted'
-    : isQuizIn30
-      ? 'bg-warning'
-      : 'bg-accent'
-
-  const bonusLeft = Math.max(0, DAILY_MAX_BONUSES - todayBonuses)
-  const isBonusFull = bonusLeft === 0
-  const bonusPct = (bonusLeft / DAILY_MAX_BONUSES) * 100
-
-  const flashLeft = Math.max(0, DAILY_MAX_FLASHCARD_XP - todayFlashcardXp)
-  const isFlashFull = flashLeft === 0
-  const flashPct = (flashLeft / DAILY_MAX_FLASHCARD_XP) * 100
-
-  return (
-    <div className="grid grid-cols-3 gap-2.5 sm:gap-5">
-      <QuotaBar
-        label={isQuizIn30 ? 'Quiz (30%)' : 'Quiz/Kana'}
-        valueLabel={quizValueLabel}
-        percent={quizPct}
-        barClass={quizBarClass}
-        done={isQuizFull}
-      />
-      <QuotaBar
-        label="Bonus"
-        valueLabel={`${bonusLeft}/${DAILY_MAX_BONUSES}`}
-        percent={bonusPct}
-        barClass={isBonusFull ? 'bg-muted' : 'bg-amber-500'}
-        done={isBonusFull}
-      />
-      <QuotaBar
-        label="Flashcard"
-        valueLabel={`${flashLeft}/${DAILY_MAX_FLASHCARD_XP}`}
-        percent={flashPct}
-        barClass={isFlashFull ? 'bg-muted' : 'bg-info'}
-        done={isFlashFull}
-      />
-    </div>
-  )
-}
-
 /**
- * Ringkasan progres kuota XP & bonus harian di halaman Home (khusus siswa yang login).
- * Menghitung secara dinamis sisa target XP & tindakan berikutnya.
+ * Ringkasan progres kuota XP & Misi Harian di halaman Home (khusus siswa yang login).
  * Otomatis disembunyikan untuk Mode Tamu dan akun Admin.
  */
-export function DailyXpQuotaCard({ dueCount = 0 }: { dueCount?: number }) {
+export function DailyXpQuotaCard({
+  dueCount = 0,
+  hasActivityToday = false,
+}: {
+  dueCount?: number
+  hasActivityToday?: boolean
+}) {
   const { user, role } = useAuth()
   const [status, setStatus] = useState<DailyXpStatusData | null>(null)
   const [loading, setLoading] = useState(true)
@@ -144,15 +132,17 @@ export function DailyXpQuotaCard({ dueCount = 0 }: { dueCount?: number }) {
 
   if (loading && !status) {
     return (
-      <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="skeleton h-3.5 w-36" />
-          <div className="skeleton h-3 w-16" />
-        </div>
-        <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-          <div className="skeleton h-6 w-full rounded-lg" />
-          <div className="skeleton h-6 w-full rounded-lg" />
-          <div className="skeleton h-6 w-full rounded-lg" />
+      <section className="card bg-base-100 border border-base-300">
+        <div className="card-body p-3 sm:p-4 gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="skeleton h-3.5 w-36 rounded" />
+            <div className="skeleton h-3 w-16 rounded" />
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3.5">
+            <div className="skeleton h-7 w-full rounded-lg" />
+            <div className="skeleton h-7 w-full rounded-lg" />
+            <div className="skeleton h-7 w-full rounded-lg" />
+          </div>
         </div>
       </section>
     )
@@ -162,65 +152,99 @@ export function DailyXpQuotaCard({ dueCount = 0 }: { dueCount?: number }) {
   const todayBonuses = status?.todayBonuses ?? 0
   const todayFlashcardXp = status?.todayFlashcardXp ?? 0
 
-  const isQuizFull = todayCorrect >= DAILY_REDUCED_XP_CORRECT
-  const bonusLeft = Math.max(0, DAILY_MAX_BONUSES - todayBonuses)
-  const isBonusFull = bonusLeft === 0
-  const flashLeft = Math.max(0, DAILY_MAX_FLASHCARD_XP - todayFlashcardXp)
-  const isFlashFull = flashLeft === 0
-
-  // Hitung daftar target XP & langkah konkret yang masih bisa dikerjakan hari ini
-  const actions: string[] = []
-  if (isQuizFull && isBonusFull && isFlashFull) {
-    actions.push('Semua kuota XP hari ini sudah penuh! Reset pukul 00:00 WIB.')
-  } else {
-    if (todayCorrect === 0 && !isQuizFull) {
-      actions.push('Kerjakan 1 sesi ≥10 soal (≥50% benar) untuk klaim +10 XP hadir hari ini.')
-    }
-    if (bonusLeft > 0 && !isQuizFull) {
-      const needCards = bonusLeft * 10
-      const minBonusXp = bonusLeft * 5
-      const maxBonusXp = bonusLeft * 15
-      actions.push(
-        `Sisa ${bonusLeft}× bonus: kerjakan ${needCards} soal akurasi ≥90% (potensi +${minBonusXp}–${maxBonusXp} XP).`,
-      )
-    }
-    if (flashLeft > 0) {
-      actions.push(`Sisa ${flashLeft} XP Flashcard: ingat ${flashLeft} kartu lagi (terpisah dari Quiz).`)
-    }
-    if (dueCount > 0) {
-      actions.push(`Tuntaskan ${dueCount} kartu jatuh tempo untuk +15 XP/minggu (0 tunggakan).`)
-    }
-  }
+  const hasQuizToday = todayCorrect > 0
+  const attendanceDone = hasQuizToday || todayFlashcardXp > 0 || hasActivityToday
+  const missions = [
+    {
+      id: 'attendance',
+      label: 'Hadir hari ini',
+      detail: attendanceDone ? '+10 XP diklaim' : 'Buka 1 sesi belajar',
+      done: attendanceDone,
+    },
+    {
+      id: 'quiz',
+      label: '1 Quiz selesai',
+      detail: hasQuizToday ? `${todayCorrect} benar hari ini` : 'Kana, Kosakata, atau Kanji',
+      done: hasQuizToday,
+    },
+    {
+      id: 'due',
+      label: 'Ulang jatuh tempo',
+      detail: dueCount === 0 ? 'Semua beres' : `${dueCount} kartu tersisa`,
+      done: dueCount === 0,
+    },
+  ]
+  const missionsDone = missions.filter((m) => m.done).length
 
   return (
-    <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span aria-hidden="true" className="text-xs leading-none">⚡</span>
-          <h2 className="text-xs sm:text-sm font-bold text-ink m-0 truncate">
-            Sisa Kuota XP Hari Ini
-          </h2>
-          <span className="text-[10.5px] text-muted hidden sm:inline">
-            · Reset 00:00 WIB
-          </span>
+    <section className="card bg-base-100 border border-base-300">
+      <div className="card-body p-3 sm:p-4 gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <h2 className="text-xs sm:text-sm font-semibold m-0 truncate text-base-content">
+              Kuota XP Hari Ini
+            </h2>
+            <span className="text-[10px] text-base-content/55 whitespace-nowrap">
+              Reset 00:00 WIB
+            </span>
+          </div>
+          <Link
+            to="/leaderboard/guide"
+            className="btn btn-link btn-xs px-0 h-auto min-h-0 no-underline hover:underline text-primary gap-0.5 shrink-0"
+          >
+            Aturan <ArrowRight className="w-3 h-3" />
+          </Link>
         </div>
-        <Link
-          to="/leaderboard/guide"
-          className="text-[10.5px] sm:text-[11px] font-semibold text-accent hover:opacity-80 no-underline whitespace-nowrap shrink-0 py-1 px-1.5 -my-1 -mr-1.5 rounded-lg"
-        >
-          Aturan XP →
-        </Link>
+
+        <DailyXpQuotaBars status={{ todayCorrect, todayFlashcardXp, todayBonuses }} />
+
+        {/* Compact 3-item Daily Missions checklist */}
+        <div className="pt-2 border-t border-base-300 space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-base-content/85">Misi Harian</span>
+            <span
+              className={`font-mono tabular-nums font-semibold ${
+                missionsDone === 3 ? 'text-success' : 'text-base-content/60'
+              }`}
+            >
+              {missionsDone}/3 selesai
+            </span>
+          </div>
+          {(() => {
+            const pendingMissions = missions.filter((m) => !m.done)
+            if (pendingMissions.length === 0) {
+              return (
+                <div className="flex items-center gap-2 rounded-lg px-2.5 py-2 border bg-success/10 border-success/25 text-base-content">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
+                  <p className="text-[11px] font-medium m-0">Semua misi harian selesai!</p>
+                </div>
+              )
+            }
+            const colsClass =
+              pendingMissions.length === 1
+                ? 'grid-cols-1'
+                : pendingMissions.length === 2
+                  ? 'grid-cols-1 sm:grid-cols-2'
+                  : 'grid-cols-1 sm:grid-cols-3'
+            return (
+              <div className={`grid ${colsClass} gap-1.5`}>
+                {pendingMissions.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 border bg-base-200/70 border-base-300 text-base-content/80"
+                  >
+                    <Circle className="w-3.5 h-3.5 text-base-content/35 shrink-0" />
+                    <div className="min-w-0 leading-tight">
+                      <p className="text-[11px] font-medium truncate m-0">{m.label}</p>
+                      <p className="text-[10px] text-base-content/55 truncate m-0">{m.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          })()}
+        </div>
       </div>
-
-      <DailyXpQuotaBars status={{ todayCorrect, todayFlashcardXp, todayBonuses }} />
-
-      {actions.length > 0 && (
-        <ul className="m-0 pt-1.5 border-t border-line/60 pl-4 space-y-0.5 text-[10.5px] sm:text-[11px] text-muted leading-snug">
-          {actions.slice(0, 2).map((text) => (
-            <li key={text}>{text}</li>
-          ))}
-        </ul>
-      )}
     </section>
   )
 }

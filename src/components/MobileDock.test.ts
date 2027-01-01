@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isKanaDockActive, shouldHideMobileDock } from './MobileDock'
+import { isKanaDockActive, resolveDockStatuses, shouldHideMobileDock } from './MobileDock'
 
 describe('MobileDock visibility', () => {
   it('menyembunyikan dock di halaman admin dan sesi latihan/quiz', () => {
@@ -28,5 +28,86 @@ describe('MobileDock visibility', () => {
     expect(isKanaDockActive('/practice/katakana')).toBe(true)
     expect(isKanaDockActive('/')).toBe(false)
     expect(isKanaDockActive('/vocab/n5/1')).toBe(false)
+  })
+})
+
+describe('resolveDockStatuses', () => {
+  it('menyembunyikan titik status pada tab yang sedang aktif (Opsi B)', () => {
+    const onHome = resolveDockStatuses({
+      pathname: '/',
+      isStudent: true,
+      hasKanaDue: true,
+      hasVocabDue: true,
+      hasKanjiDue: false,
+      hasNewVocabChapter: false,
+      hasNewKanjiChapter: true,
+      todayQuizCorrect: 0,
+    })
+    expect(onHome.home).toBeNull()
+    expect(onHome.kana?.color).toBe('error')
+    expect(onHome.vocab?.color).toBe('error')
+    expect(onHome.kanji?.color).toBe('info')
+
+    const onVocab = resolveDockStatuses({
+      pathname: '/vocab',
+      isStudent: true,
+      hasKanaDue: true,
+      hasVocabDue: true,
+      hasKanjiDue: false,
+      hasNewVocabChapter: true,
+      hasNewKanjiChapter: true,
+      todayQuizCorrect: 0,
+    })
+    expect(onVocab.home?.color).toBe('warning')
+    expect(onVocab.vocab).toBeNull()
+  })
+
+  it('menghilangkan status Home saat misi harian 3/3 selesai', () => {
+    const done = resolveDockStatuses({
+      pathname: '/dashboard',
+      isStudent: true,
+      hasKanaDue: false,
+      hasVocabDue: false,
+      hasKanjiDue: false,
+      hasNewVocabChapter: false,
+      hasNewKanjiChapter: false,
+      todayQuizCorrect: 10,
+    })
+    expect(done.home).toBeNull()
+    expect(done.kana).toBeNull()
+    expect(done.vocab).toBeNull()
+    expect(done.kanji).toBeNull()
+  })
+
+  it('memprioritaskan status jatuh tempo (error) di atas bab baru (info)', () => {
+    const statuses = resolveDockStatuses({
+      pathname: '/',
+      isStudent: true,
+      hasKanaDue: false,
+      hasVocabDue: true,
+      hasKanjiDue: false,
+      hasNewVocabChapter: true,
+      hasNewKanjiChapter: true,
+      todayQuizCorrect: 5,
+    })
+    expect(statuses.vocab?.color).toBe('error')
+    expect(statuses.kanji?.color).toBe('info')
+  })
+
+  it('tidak menampilkan status jatuh tempo/misi untuk tamu atau admin, tapi tetap info bab baru', () => {
+    const guest = resolveDockStatuses({
+      pathname: '/',
+      isStudent: false,
+      hasKanaDue: true,
+      hasVocabDue: true,
+      hasKanjiDue: true,
+      hasNewVocabChapter: true,
+      hasNewKanjiChapter: false,
+      todayQuizCorrect: 0,
+    })
+    expect(guest.home).toBeNull()
+    expect(guest.kana).toBeNull()
+    expect(guest.vocab?.color).toBe('info')
+    expect(guest.kanji).toBeNull()
   })
 })

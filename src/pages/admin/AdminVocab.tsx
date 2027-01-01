@@ -422,17 +422,13 @@ export default function AdminVocab() {
   }
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      {/* Header */}
-      <div>
-        <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">CMS Kelola Kosakata</h2>
-        <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
-          Kelola bab & daftar kosakata resmi EnnaCard langsung ke database Supabase.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <p className="text-xs text-base-content/65 m-0">
+        Kelola bab &amp; daftar kosakata resmi EnnaCard langsung ke database Supabase.
+      </p>
 
       {isBuiltInOnly && (
-        <div className="bg-warning/15 border border-warning/40 text-ink rounded-xl p-3.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-warning/15 border border-warning/40 text-base-content rounded-xl p-3.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
           <span>
             Data saat ini masih berasal dari fallback kode lokal. Klik <strong>Seed Data Bawaan</strong> agar bab & kosakata masuk ke Supabase untuk diedit.
           </span>
@@ -449,7 +445,7 @@ export default function AdminVocab() {
 
       {/* 1. Pilih Kategori */}
       <div className="space-y-1.5">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
           1. Pilih Kategori
         </div>
         <SlidingTabs
@@ -460,11 +456,11 @@ export default function AdminVocab() {
             setSelectedChapterId('')
             setWordSearch('')
           }}
-          className="inline-flex bg-pill border border-line rounded-xl p-1"
-          indicatorClassName="bg-base-100 border border-line rounded-lg shadow-sm"
+          className="inline-flex bg-base-200 border border-base-300 rounded-xl p-1"
+          indicatorClassName="bg-base-100 border border-base-300 rounded-lg"
           buttonClassName="px-4 py-1.5 rounded-lg text-xs md:text-sm font-bold"
-          activeButtonClassName="text-accent"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          activeButtonClassName="text-primary"
+          inactiveButtonClassName="text-base-content/60 hover:text-base-content"
           options={[
             { value: 'n5', label: 'JLPT N5' },
             { value: 'n4', label: 'JLPT N4' },
@@ -473,21 +469,21 @@ export default function AdminVocab() {
       </div>
 
       {/* Ringkasan Statistik Level */}
-      <div className="stats stats-horizontal shadow-sm w-full grid grid-cols-3 bg-panel border border-line rounded-2xl overflow-hidden">
+      <div className="stats stats-horizontal w-full grid grid-cols-3 bg-base-100 border border-base-300 rounded-box overflow-hidden">
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-muted text-[10px] sm:text-xs truncate">Total Bab</div>
-          <div className="stat-value text-ink text-lg sm:text-2xl font-black tabular-nums">{chapters.length}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">JLPT {level.toUpperCase()}</div>
+          <div className="stat-title text-base-content/60 text-[10px] sm:text-xs truncate">Total Bab</div>
+          <div className="stat-value text-base-content text-lg sm:text-2xl font-bold tabular-nums">{chapters.length}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">JLPT {level.toUpperCase()}</div>
         </div>
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-accent text-[10px] sm:text-xs truncate">Total Kosakata</div>
-          <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{totalWords}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">Semua bab aktif</div>
+          <div className="stat-title text-primary text-[10px] sm:text-xs truncate">Total Kosakata</div>
+          <div className="stat-value text-primary text-lg sm:text-2xl font-bold tabular-nums">{totalWords}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">Semua bab aktif</div>
         </div>
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-ok text-[10px] sm:text-xs truncate">Ada Contoh</div>
-          <div className="stat-value text-ok text-lg sm:text-2xl font-black tabular-nums">{wordsWithExamples}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">
+          <div className="stat-title text-success text-[10px] sm:text-xs truncate">Ada Contoh</div>
+          <div className="stat-value text-success text-lg sm:text-2xl font-bold tabular-nums">{wordsWithExamples}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">
             {totalWords > 0 ? `${Math.round((wordsWithExamples / totalWords) * 100)}% lengkap` : '0%'}
           </div>
         </div>
@@ -495,9 +491,9 @@ export default function AdminVocab() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* 2. Pilih Bab (Scroll Independen dengan Batas Bawah Sejajar) */}
-        <div className="lg:col-span-4 bg-panel border border-line rounded-2xl p-3.5 sm:p-4 flex flex-col max-h-[280px] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px]">
-          <div className="space-y-2 pb-3 border-b border-line shrink-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+        <div className="lg:col-span-4 bg-base-100 border border-base-300 rounded-box p-3.5 sm:p-4 flex flex-col max-h-[280px] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px]">
+          <div className="space-y-2 pb-3 border-b border-base-300 shrink-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
               2. Pilih Bab ({chapters.length})
             </div>
             <div className="flex items-center gap-2">
@@ -506,13 +502,13 @@ export default function AdminVocab() {
                 value={chapterSearch}
                 onChange={(e) => setChapterSearch(e.target.value)}
                 placeholder="Cari bab..."
-                className="flex-1 min-w-0 h-8 rounded-full border border-line bg-bg text-ink text-xs px-3.5 placeholder:text-muted"
+                className="flex-1 min-w-0 h-8 rounded-full border border-base-300 bg-bg text-base-content text-xs px-3.5 placeholder:text-base-content/60"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={openNewChapter}
-                className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl cursor-pointer shrink-0"
+                className="btn btn-xs sm:btn-sm bg-primary hover:opacity-90 text-white border-0 rounded-xl cursor-pointer shrink-0"
               >
                 + Tambah Bab
               </button>
@@ -521,7 +517,7 @@ export default function AdminVocab() {
 
           <div className="flex-1 overflow-y-auto space-y-2 pt-3 pr-1">
             {filteredChapters.length === 0 ? (
-              <p className="text-xs text-muted text-center py-6">Bab tidak ditemukan.</p>
+              <p className="text-xs text-base-content/60 text-center py-6">Bab tidak ditemukan.</p>
             ) : (
               filteredChapters.map((ch) => {
                 const isSelected = activeChapter?.id === ch.id
@@ -550,17 +546,17 @@ export default function AdminVocab() {
                     }}
                     className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                       isDragOver
-                        ? 'bg-accent/15 border-accent ring-2 ring-accent/30 scale-[1.01] text-ink shadow-sm'
+                        ? 'bg-primary/15 border-primary ring-2 ring-accent/30 scale-[1.01] text-base-content shadow-sm'
                         : canDrop
-                          ? 'bg-bg/70 border-dashed border-accent/50 hover:border-accent text-ink'
+                          ? 'bg-bg/70 border-dashed border-primary/50 hover:border-primary text-base-content'
                           : isSelected
-                            ? 'bg-base-200 border-accent text-ink shadow-xs'
-                            : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
+                            ? 'bg-base-200 border-primary text-base-content shadow-xs'
+                            : 'bg-bg/50 border-base-300 hover:border-primary/40 text-base-content'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-bold text-accent">Bab {ch.chapter}</span>
+                        <span className="font-bold text-primary">Bab {ch.chapter}</span>
                         {!ch.published && <span className="badge badge-soft badge-warning badge-xs">Draft</span>}
                         {isDragOver && (
                           <span className="badge badge-accent badge-xs text-white font-bold">
@@ -569,14 +565,14 @@ export default function AdminVocab() {
                         )}
                       </div>
                       <div className="font-bold text-xs sm:text-sm truncate">{ch.title}</div>
-                      <div className="text-[11px] text-muted">{ch.words.length} kosakata</div>
+                      <div className="text-[11px] text-base-content/60">{ch.words.length} kosakata</div>
                     </div>
                     {!ch.id.startsWith('builtin-') && (
                       <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => openEditChapter(ch)}
-                          className="btn btn-xs btn-ghost text-muted hover:text-ink"
+                          className="btn btn-xs btn-ghost text-base-content/60 hover:text-base-content"
                           title="Edit Bab"
                         >
                           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
@@ -604,16 +600,16 @@ export default function AdminVocab() {
         </div>
 
         {/* 3. Isi Bab: Grid Kartu 3D Flip (Scroll Independen dengan Batas Bawah Sejajar) */}
-        <div className="lg:col-span-8 bg-panel border border-line rounded-2xl p-3.5 sm:p-4 flex flex-col max-h-[75vh] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px] relative">
+        <div className="lg:col-span-8 bg-base-100 border border-base-300 rounded-box p-3.5 sm:p-4 flex flex-col max-h-[75vh] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px] relative">
           {activeChapter ? (
             <>
-              <div className="space-y-3 pb-3 border-b border-line shrink-0">
+              <div className="space-y-3 pb-3 border-b border-base-300 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-base-content/60">
                       3. Kartu Kosakata · JLPT {level.toUpperCase()}
                     </div>
-                    <h3 className="font-bold text-base md:text-lg text-ink m-0 truncate">{activeChapter.title}</h3>
+                    <h3 className="font-bold text-base md:text-lg text-base-content m-0 truncate">{activeChapter.title}</h3>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {filteredWords.length > 0 && !isBuiltInOnly && movableChapters.length > 0 && (
@@ -625,8 +621,8 @@ export default function AdminVocab() {
                         }}
                         className={`btn btn-xs sm:btn-sm rounded-xl cursor-pointer ${
                           selectMode
-                            ? 'bg-accent/15 border border-accent text-accent font-bold'
-                            : 'btn-outline border-line text-ink'
+                            ? 'bg-primary/15 border border-primary text-primary font-bold'
+                            : 'btn-outline border-base-300 text-base-content'
                         }`}
                       >
                         {selectMode ? 'Batal Pilih' : 'Pindah Bab'}
@@ -636,7 +632,7 @@ export default function AdminVocab() {
                       <button
                         type="button"
                         onClick={toggleFlipAll}
-                        className="btn btn-xs sm:btn-sm btn-outline border-line text-ink rounded-xl cursor-pointer"
+                        className="btn btn-xs sm:btn-sm btn-outline border-base-300 text-base-content rounded-xl cursor-pointer"
                       >
                         {allFilteredFlipped ? 'Tutup Semua' : 'Balik Semua'}
                       </button>
@@ -645,7 +641,7 @@ export default function AdminVocab() {
                       type="button"
                       disabled={busy || isBuiltInOnly}
                       onClick={() => setImportOpen(true)}
-                      className="btn btn-xs sm:btn-sm btn-outline border-line text-ink rounded-xl cursor-pointer"
+                      className="btn btn-xs sm:btn-sm btn-outline border-base-300 text-base-content rounded-xl cursor-pointer"
                     >
                       Import Data
                     </button>
@@ -653,7 +649,7 @@ export default function AdminVocab() {
                       type="button"
                       disabled={busy || isBuiltInOnly}
                       onClick={openNewWord}
-                      className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl cursor-pointer"
+                      className="btn btn-xs sm:btn-sm bg-primary hover:opacity-90 text-white border-0 rounded-xl cursor-pointer"
                     >
                       + Tambah Kosakata
                     </button>
@@ -668,28 +664,28 @@ export default function AdminVocab() {
                         value={wordSearch}
                         onChange={(e) => setWordSearch(e.target.value)}
                         placeholder="Cari kana, kanji, romaji, atau arti..."
-                        className="w-full sm:max-w-[240px] h-8 rounded-full border border-line bg-bg text-ink text-xs px-3.5 placeholder:text-muted"
+                        className="w-full sm:max-w-[240px] h-8 rounded-full border border-base-300 bg-bg text-base-content text-xs px-3.5 placeholder:text-base-content/60"
                       />
                       <select
                         aria-label="Filter kelengkapan kosakata"
                         value={wordFilter}
                         onChange={(e) => setWordFilter(e.target.value as 'all' | 'no-example')}
-                        className="select select-xs sm:select-sm rounded-full border-line bg-bg text-xs font-medium"
+                        className="select select-xs sm:select-sm rounded-full border-base-300 bg-bg text-xs font-medium"
                       >
                         <option value="all">Semua</option>
                         <option value="no-example">Tanpa Contoh</option>
                       </select>
                     </div>
-                    <span className="text-[11px] text-muted">
+                    <span className="text-[11px] text-base-content/60">
                       {filteredWords.length} dari {activeChapter.words.length} kartu
                     </span>
                   </div>
                 )}
 
                 {selectMode && !isBuiltInOnly && (
-                  <div className="bg-accent/10 border border-accent/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="bg-primary/10 border border-primary/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-accent tabular-nums">{selectedIds.size} dipilih</span>
+                      <span className="font-bold text-primary tabular-nums">{selectedIds.size} dipilih</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -699,7 +695,7 @@ export default function AdminVocab() {
                             setSelectedIds(new Set(filteredWords.map((w) => w.id)))
                           }
                         }}
-                        className="btn btn-xs btn-ghost text-ink underline"
+                        className="btn btn-xs btn-ghost text-base-content underline"
                       >
                         {selectedIds.size === filteredWords.length ? 'Batal Semua' : 'Pilih Semua'}
                       </button>
@@ -709,7 +705,7 @@ export default function AdminVocab() {
                         aria-label="Pilih bab tujuan pindah"
                         value={moveTargetChapterId}
                         onChange={(e) => setMoveTargetChapterId(e.target.value)}
-                        className="select select-xs bg-panel border-line rounded-lg max-w-[200px]"
+                        className="select select-xs bg-base-100 border-base-300 rounded-lg max-w-[200px]"
                       >
                         <option value="">Pindah ke bab...</option>
                         {movableChapters.map((c) => (
@@ -725,7 +721,7 @@ export default function AdminVocab() {
                           const target = movableChapters.find((c) => c.id === moveTargetChapterId)
                           if (target) void handleMoveWordsToChapter(Array.from(selectedIds), target)
                         }}
-                        className="btn btn-xs bg-accent hover:opacity-90 text-white border-0 rounded-lg font-bold"
+                        className="btn btn-xs bg-primary hover:opacity-90 text-white border-0 rounded-lg font-bold"
                       >
                         Pindahkan
                       </button>
@@ -740,9 +736,9 @@ export default function AdminVocab() {
                 className="flex-1 overflow-y-auto pt-3 pr-1"
               >
                 {activeChapter.words.length === 0 ? (
-                  <p className="text-sm text-muted py-12 text-center">Belum ada kosakata di bab ini.</p>
+                  <p className="text-sm text-base-content/60 py-12 text-center">Belum ada kosakata di bab ini.</p>
                 ) : filteredWords.length === 0 ? (
-                  <p className="text-sm text-muted py-12 text-center">Tidak ada kosakata yang cocok.</p>
+                  <p className="text-sm text-base-content/60 py-12 text-center">Tidak ada kosakata yang cocok.</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 pb-2">
                     {filteredWords.map((w, idx) => (
@@ -771,7 +767,7 @@ export default function AdminVocab() {
                         onDelete={() => void handleDeleteWord(w.id)}
                         front={
                           <div className="w-full h-full flex flex-col">
-                            <div className="flex items-center justify-between gap-1.5 h-5 shrink-0 text-[10px] text-muted">
+                            <div className="flex items-center justify-between gap-1.5 h-5 shrink-0 text-[10px] text-base-content/60">
                               <span className="font-bold tabular-nums shrink-0">#{idx + 1}</span>
                               {w.type && (
                                 <span className="badge badge-soft badge-accent badge-xs font-semibold whitespace-nowrap truncate max-w-[140px]">
@@ -781,38 +777,38 @@ export default function AdminVocab() {
                             </div>
                             <div className="flex-1 min-h-0 flex flex-col items-center justify-center space-y-1">
                               <div
-                                className={`font-black font-japanese ${getAdminVocabPrimarySize(w.kanji || w.kana)} text-ink leading-tight break-words max-w-full`}
+                                className={`font-bold font-japanese ${getAdminVocabPrimarySize(w.kanji || w.kana)} text-base-content leading-tight break-words max-w-full`}
                               >
                                 {w.kanji || w.kana}
                               </div>
                               {w.kanji && (
                                 <div
-                                  className={`${getAdminVocabSubSize(w.kana)} font-bold font-japanese text-accent leading-snug break-words max-w-full`}
+                                  className={`${getAdminVocabSubSize(w.kana)} font-bold font-japanese text-primary leading-snug break-words max-w-full`}
                                 >
                                   {w.kana}
                                 </div>
                               )}
                               {w.romaji && (
-                                <div className="text-xs text-muted font-medium break-words max-w-full">{w.romaji}</div>
+                                <div className="text-xs text-base-content/60 font-medium break-words max-w-full">{w.romaji}</div>
                               )}
                             </div>
                           </div>
                         }
                         back={
                           <div className="w-full space-y-2">
-                            <div className="text-xs font-bold font-japanese text-muted break-words">
+                            <div className="text-xs font-bold font-japanese text-base-content/60 break-words">
                               {w.kanji || w.kana}{w.romaji ? ` · ${w.romaji}` : ''}
                             </div>
                             <div
-                              className={`pt-1.5 border-t border-line/60 font-meaning font-extrabold ${getAdminMeaningSize(w.meaning)} text-accent leading-snug break-words`}
+                              className={`pt-1.5 border-t border-base-300/60 font-meaning font-extrabold ${getAdminMeaningSize(w.meaning)} text-primary leading-snug break-words`}
                             >
                               {w.meaning}
                             </div>
                             {w.exampleJp && (
-                              <div className="pt-1.5 border-t border-line/50 text-[11px] space-y-0.5">
-                                <div className="font-japanese text-ink leading-snug">{w.exampleJp}</div>
+                              <div className="pt-1.5 border-t border-base-300/50 text-[11px] space-y-0.5">
+                                <div className="font-japanese text-base-content leading-snug">{w.exampleJp}</div>
                                 {w.exampleId && (
-                                  <div className="font-meaning text-muted leading-snug">{w.exampleId}</div>
+                                  <div className="font-meaning text-base-content/60 leading-snug">{w.exampleId}</div>
                                 )}
                               </div>
                             )}
@@ -835,14 +831,14 @@ export default function AdminVocab() {
                 <button
                   type="button"
                   onClick={() => gridScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-full shadow-lg absolute bottom-4 right-5 z-10 cursor-pointer"
+                  className="btn btn-xs sm:btn-sm bg-primary hover:opacity-90 text-white border-0 rounded-full shadow-lg absolute bottom-4 right-5 z-10 cursor-pointer"
                 >
                   ↑ Ke Atas
                 </button>
               )}
             </>
           ) : (
-            <p className="text-sm text-muted py-12 text-center">Pilih atau buat bab terlebih dahulu.</p>
+            <p className="text-sm text-base-content/60 py-12 text-center">Pilih atau buat bab terlebih dahulu.</p>
           )}
         </div>
       </div>
@@ -872,7 +868,7 @@ export default function AdminVocab() {
               type="button"
               disabled={busy || !chTitle.trim()}
               onClick={() => void saveChapter()}
-              className="btn btn-sm bg-accent hover:opacity-90 text-white border-0"
+              className="btn btn-sm bg-primary hover:opacity-90 text-white border-0"
             >
               {busy ? 'Menyimpan...' : chEditId ? 'Simpan Perubahan' : 'Simpan Bab'}
             </button>
@@ -895,8 +891,8 @@ export default function AdminVocab() {
                   onClick={() => handleDrawerChapterLevelChange(lv)}
                   className={`py-2 px-3 rounded-xl border text-xs md:text-sm font-bold cursor-pointer transition-all ${
                     chLevel === lv
-                      ? 'bg-accent text-white border-accent shadow-xs'
-                      : 'bg-bg border-line text-muted hover:text-ink'
+                      ? 'bg-primary text-white border-primary shadow-xs'
+                      : 'bg-bg border-base-300 text-base-content/60 hover:text-base-content'
                   }`}
                 >
                   JLPT {lv.toUpperCase()}
@@ -918,7 +914,7 @@ export default function AdminVocab() {
                 required
                 value={chNum}
                 onChange={(e) => setChNum(parseInt(e.target.value, 10) || 1)}
-                className="input input-bordered input-sm md:input-md bg-bg border-line"
+                className="input input-bordered input-sm md:input-md bg-bg border-base-300"
               />
             </label>
             <label className="form-control flex flex-row items-center gap-2 pt-6 cursor-pointer">
@@ -943,7 +939,7 @@ export default function AdminVocab() {
               required
               value={chTitle}
               onChange={(e) => setChTitle(e.target.value)}
-              className="input input-bordered input-sm md:input-md bg-bg border-line w-full"
+              className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full"
             />
           </label>
 
@@ -957,7 +953,7 @@ export default function AdminVocab() {
               rows={3}
               value={chDesc}
               onChange={(e) => setChDesc(e.target.value)}
-              className="textarea textarea-bordered textarea-sm md:textarea-md bg-bg border-line w-full"
+              className="textarea textarea-bordered textarea-sm md:textarea-md bg-bg border-base-300 w-full"
             />
           </label>
         </form>
@@ -987,11 +983,11 @@ export default function AdminVocab() {
         footer={
           <div className="space-y-2.5">
             {wordMode === 'edit' && (
-              <div className="text-[11px] text-muted flex items-center justify-between gap-2">
+              <div className="text-[11px] text-base-content/60 flex items-center justify-between gap-2">
                 <span>
                   {wordChangedFields.length > 0 ? (
                     <>
-                      Perubahan: <strong className="text-ink">{wordChangedFields.join(', ')}</strong>
+                      Perubahan: <strong className="text-base-content">{wordChangedFields.join(', ')}</strong>
                     </>
                   ) : (
                     'Belum ada perubahan'
@@ -1029,7 +1025,7 @@ export default function AdminVocab() {
                     type="button"
                     disabled={!isWordStep1Valid}
                     onClick={() => setWordStep(1)}
-                    className="btn btn-sm btn-outline border-line text-ink"
+                    className="btn btn-sm btn-outline border-base-300 text-base-content"
                   >
                     Lanjut (Contoh) →
                   </button>
@@ -1039,7 +1035,7 @@ export default function AdminVocab() {
                     type="button"
                     disabled={busy || !isWordStep1Valid}
                     onClick={() => void saveWord(true)}
-                    className="btn btn-sm bg-pill hover:bg-pill-on border border-line text-ink"
+                    className="btn btn-sm bg-base-200 hover:bg-base-300 border border-base-300 text-base-content"
                   >
                     Simpan & Tambah Lagi
                   </button>
@@ -1048,7 +1044,7 @@ export default function AdminVocab() {
                   type="button"
                   disabled={busy || !isWordStep1Valid}
                   onClick={() => void saveWord(false)}
-                  className="btn btn-sm bg-accent hover:opacity-90 text-white border-0"
+                  className="btn btn-sm bg-primary hover:opacity-90 text-white border-0"
                 >
                   {busy ? 'Menyimpan...' : wordMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Kosakata'}
                 </button>
@@ -1060,7 +1056,7 @@ export default function AdminVocab() {
         {wordStep === 0 ? (
           <div className="space-y-4">
             {/* Pemilih Kategori & Bab Tujuan */}
-            <div className="bg-bg/50 border border-line rounded-xl p-3 space-y-2.5">
+            <div className="bg-bg/50 border border-base-300 rounded-xl p-3 space-y-2.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <FieldLabel label="Kategori" required />
@@ -1072,8 +1068,8 @@ export default function AdminVocab() {
                         onClick={() => handleWordLevelChange(lv)}
                         className={`py-1.5 px-2.5 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
                           wLevel === lv
-                            ? 'bg-accent text-white border-accent'
-                            : 'bg-panel border-line text-muted hover:text-ink'
+                            ? 'bg-primary text-white border-primary'
+                            : 'bg-base-100 border-base-300 text-base-content/60 hover:text-base-content'
                         }`}
                       >
                         JLPT {lv.toUpperCase()}
@@ -1091,7 +1087,7 @@ export default function AdminVocab() {
                   <select
                     value={wChapterId}
                     onChange={(e) => setWChapterId(e.target.value)}
-                    className="select select-bordered select-sm bg-panel border-line w-full text-xs"
+                    className="select select-bordered select-sm bg-base-100 border-base-300 w-full text-xs"
                   >
                     {drawerChapters.length === 0 ? (
                       <option value="">Belum ada bab di level ini</option>
@@ -1120,7 +1116,7 @@ export default function AdminVocab() {
                   value={wKana}
                   onChange={(e) => setWKana(e.target.value)}
                   placeholder="contoh: せんせい"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese"
+                  className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full font-japanese"
                 />
               </label>
 
@@ -1135,7 +1131,7 @@ export default function AdminVocab() {
                   value={wRomaji}
                   onChange={(e) => setWRomaji(e.target.value)}
                   placeholder="contoh: sensei (opsional)"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full"
+                  className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full"
                 />
               </label>
             </div>
@@ -1152,7 +1148,7 @@ export default function AdminVocab() {
                 value={wMeaning}
                 onChange={(e) => setWMeaning(e.target.value)}
                 placeholder="contoh: Guru / Pengajar"
-                className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-meaning"
+                className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full font-meaning"
               />
             </label>
 
@@ -1167,7 +1163,7 @@ export default function AdminVocab() {
                 value={wKanji}
                 onChange={(e) => setWKanji(e.target.value)}
                 placeholder="contoh: 先生 (kosongkan jika hanya kana)"
-                className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese"
+                className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full font-japanese"
               />
             </label>
 
@@ -1185,8 +1181,8 @@ export default function AdminVocab() {
                     onClick={() => setWType(t)}
                     className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
                       wType === t
-                        ? 'bg-accent text-white border-accent'
-                        : 'bg-pill/60 hover:bg-pill text-muted hover:text-ink border-line'
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-base-200/60 hover:bg-base-200 text-base-content/60 hover:text-base-content border-base-300'
                     }`}
                   >
                     {t}
@@ -1198,7 +1194,7 @@ export default function AdminVocab() {
                 value={wType}
                 onChange={(e) => setWType(e.target.value)}
                 placeholder="Atau ketik jenis kata lainnya..."
-                className="input input-bordered input-sm bg-bg border-line w-full"
+                className="input input-bordered input-sm bg-bg border-base-300 w-full"
               />
             </div>
           </div>
@@ -1215,7 +1211,7 @@ export default function AdminVocab() {
                 value={wExJp}
                 onChange={(e) => setWExJp(e.target.value)}
                 placeholder="contoh: 先生は親切です。"
-                className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese"
+                className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full font-japanese"
               />
             </label>
 
@@ -1230,32 +1226,32 @@ export default function AdminVocab() {
                 value={wExId}
                 onChange={(e) => setWExId(e.target.value)}
                 placeholder="contoh: Guru itu ramah."
-                className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-meaning"
+                className="input input-bordered input-sm md:input-md bg-bg border-base-300 w-full font-meaning"
               />
             </label>
 
             {/* Live Preview Kartu Kosakata */}
-            <div className="bg-bg/60 border border-line rounded-2xl p-4 space-y-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+            <div className="bg-bg/60 border border-base-300 rounded-box p-4 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
                 Pratinjau Kartu Siswa
               </div>
-              <div className="bg-panel border border-line rounded-xl p-4 text-center space-y-1.5">
+              <div className="bg-base-100 border border-base-300 rounded-xl p-4 text-center space-y-1.5">
                 {wType && (
                   <span className="badge badge-soft badge-accent badge-xs font-semibold">{wType}</span>
                 )}
-                <div className="text-2xl font-bold font-japanese text-ink">
+                <div className="text-2xl font-bold font-japanese text-base-content">
                   {wKanji.trim() || wKana.trim() || '—'}
                 </div>
                 {wKanji.trim() && wKana.trim() && (
-                  <div className="text-sm font-japanese text-muted">{wKana}</div>
+                  <div className="text-sm font-japanese text-base-content/60">{wKana}</div>
                 )}
-                {wRomaji.trim() && <div className="text-xs text-muted">{wRomaji}</div>}
-                <div className="pt-2 border-t border-line/60 font-meaning font-bold text-sm text-ink">
+                {wRomaji.trim() && <div className="text-xs text-base-content/60">{wRomaji}</div>}
+                <div className="pt-2 border-t border-base-300/60 font-meaning font-bold text-sm text-base-content">
                   {wMeaning || 'Arti kosakata'}
                 </div>
                 {(wExJp.trim() || wExId.trim()) && (
-                  <div className="pt-2 text-xs text-muted space-y-0.5">
-                    {wExJp.trim() && <div className="font-japanese text-ink">{wExJp}</div>}
+                  <div className="pt-2 text-xs text-base-content/60 space-y-0.5">
+                    {wExJp.trim() && <div className="font-japanese text-base-content">{wExJp}</div>}
                     {wExId.trim() && <div className="font-meaning">{wExId}</div>}
                   </div>
                 )}
@@ -1283,9 +1279,9 @@ export default function AdminVocab() {
 
       {/* Modal Konfirmasi Hapus */}
       <dialog className={`modal ${confirmDelete ? 'modal-open' : ''}`}>
-        <div className="modal-box bg-panel border border-line">
+        <div className="modal-box bg-base-100 border border-base-300">
           <h3 className="text-lg font-bold">{confirmDelete?.title}</h3>
-          <p className="py-4 text-sm text-muted">{confirmDelete?.message}</p>
+          <p className="py-4 text-sm text-base-content/60">{confirmDelete?.message}</p>
           <div className="modal-action">
             <button type="button" className="btn" onClick={() => setConfirmDelete(null)}>
               Tutup

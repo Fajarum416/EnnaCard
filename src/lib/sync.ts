@@ -477,6 +477,8 @@ function resetSyncStateOnLogout(): void {
 async function pushSettings(): Promise<void> {
   const user = useAuth.getState().user
   if (!supabase || !user || !navigator.onLine) return
+  const { data: sessionData } = await supabase.auth.getSession()
+  if (!sessionData.session?.access_token) return
   const selection = pickSelection(useSelection.getState())
   const json = JSON.stringify(selection)
   if (json === lastPushed) {

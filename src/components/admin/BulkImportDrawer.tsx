@@ -180,10 +180,10 @@ export function BulkImportDrawer({
 
   const footer = (
     <div className="flex items-center justify-between gap-2 w-full">
-      <div className="text-xs text-muted">
+      <div className="text-xs text-base-content/60">
         {step === 1 && preview && (
           <span>
-            Siap diproses: <strong className="text-ink">{readyToSaveCount}</strong> {labelItem}
+            Siap diproses: <strong className="text-base-content">{readyToSaveCount}</strong> {labelItem}
           </span>
         )}
       </div>
@@ -198,7 +198,7 @@ export function BulkImportDrawer({
                 type="button"
                 disabled={busy || !pasteText.trim()}
                 onClick={handleParsePaste}
-                className="btn btn-sm sm:btn-md bg-accent hover:opacity-90 border-0 text-white"
+                className="btn btn-sm sm:btn-md btn-primary"
               >
                 Pratinjau Data →
               </button>
@@ -219,7 +219,7 @@ export function BulkImportDrawer({
               type="button"
               disabled={busy || readyToSaveCount === 0}
               onClick={() => void handleExecuteImport()}
-              className="btn btn-sm sm:btn-md bg-[#5eb839] hover:bg-[#4ea32e] border-0 text-white"
+              className="btn btn-sm sm:btn-md btn-success"
             >
               {busy ? (
                 <>
@@ -236,7 +236,7 @@ export function BulkImportDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="btn btn-sm sm:btn-md bg-accent hover:opacity-90 border-0 text-white"
+            className="btn btn-sm sm:btn-md btn-primary"
           >
             Selesai
           </button>
@@ -266,11 +266,11 @@ export function BulkImportDrawer({
       {step === 0 && (
         <div className="space-y-5">
           {/* Template Downloader */}
-          <div className="bg-bg/60 border border-line rounded-2xl p-4 space-y-2.5">
+          <div className="bg-base-200/60 border border-base-300 rounded-box p-4 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className="text-xs font-bold text-ink">1. Unduh Template Resmi (Disarankan)</div>
-                <p className="text-[11px] text-muted m-0">
+                <div className="text-xs font-bold text-base-content">1. Unduh Template Resmi (Disarankan)</div>
+                <p className="text-[11px] text-base-content/60 m-0">
                   Isi data di template agar kolom dan aksara Jepang terbaca 100% akurat.
                 </p>
               </div>
@@ -278,37 +278,37 @@ export function BulkImportDrawer({
                 <button
                   type="button"
                   onClick={() => void downloadImportTemplate(kind, 'xlsx')}
-                  className="btn btn-xs bg-pill hover:bg-pill-on border border-line text-ink rounded-lg"
+                  className="btn btn-xs btn-outline border-base-300"
                 >
                   Excel (.xlsx)
                 </button>
                 <button
                   type="button"
                   onClick={() => void downloadImportTemplate(kind, 'csv')}
-                  className="btn btn-xs bg-pill hover:bg-pill-on border border-line text-ink rounded-lg"
+                  className="btn btn-xs btn-outline border-base-300"
                 >
                   CSV (UTF-8)
                 </button>
                 <button
                   type="button"
                   onClick={() => void downloadImportTemplate(kind, 'json')}
-                  className="btn btn-xs bg-pill hover:bg-pill-on border border-line text-ink rounded-lg"
+                  className="btn btn-xs btn-outline border-base-300"
                 >
                   JSON
                 </button>
               </div>
             </div>
-            <div className="text-[11px] text-muted bg-panel border border-line/70 rounded-xl px-3 py-2">
+            <div className="text-[11px] text-base-content/60 bg-base-100 border border-base-300/70 rounded-box px-3 py-2">
               {kind === 'vocab' ? (
                 <>
-                  Kolom wajib: <strong className="text-ink">kana</strong>, <strong className="text-ink">meaning</strong>{' '}
+                  Kolom wajib: <strong className="text-base-content">kana</strong>, <strong className="text-base-content">meaning</strong>{' '}
                   (opsional: romaji, kanji, type, exampleJp, exampleId).
                 </>
               ) : (
                 <>
-                  Kolom wajib: <strong className="text-ink">kanji</strong>, <strong className="text-ink">meaning</strong>{' '}
+                  Kolom wajib: <strong className="text-base-content">kanji</strong>, <strong className="text-base-content">meaning</strong>{' '}
                   (opsional: onyomi, kunyomi, mnemonic, examples). Contoh kata di Excel pakai format{' '}
-                  <code className="text-accent">kata|bacaan|arti; kata2|bacaan2|arti2</code>. Ilustrasi tetap di-upload manual per kartu.
+                  <code className="text-primary">kata|bacaan|arti; kata2|bacaan2|arti2</code>. Ilustrasi tetap di-upload manual per kartu.
                 </>
               )}
             </div>
@@ -316,21 +316,23 @@ export function BulkImportDrawer({
 
           {/* Input Mode Switcher */}
           <div>
-            <div className="inline-flex bg-pill border border-line rounded-xl p-1 mb-3">
+            <div role="tablist" className="tabs tabs-box bg-base-200 p-1 mb-3 inline-flex">
               <button
                 type="button"
+                role="tab"
                 onClick={() => setInputTab('file')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                  inputTab === 'file' ? 'bg-panel text-accent shadow-xs' : 'text-muted hover:text-ink'
+                className={`tab tab-sm font-bold ${
+                  inputTab === 'file' ? 'tab-active text-primary' : 'text-base-content/60'
                 }`}
               >
                 Upload File (.xlsx / .csv / .json)
               </button>
               <button
                 type="button"
+                role="tab"
                 onClick={() => setInputTab('paste')}
-                className={`px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                  inputTab === 'paste' ? 'bg-panel text-accent shadow-xs' : 'text-muted hover:text-ink'
+                className={`tab tab-sm font-bold ${
+                  inputTab === 'paste' ? 'tab-active text-primary' : 'text-base-content/60'
                 }`}
               >
                 Copy-Paste Excel / Teks / JSON
@@ -344,12 +346,12 @@ export function BulkImportDrawer({
                   e.preventDefault()
                   void handleFileChange(e.dataTransfer.files?.[0])
                 }}
-                className="border-2 border-dashed border-line hover:border-accent/60 rounded-2xl bg-bg/40 p-8 text-center space-y-3 transition-colors"
+                className="border-2 border-dashed border-base-300 hover:border-primary/60 rounded-box bg-base-200/40 p-8 text-center space-y-3 transition-colors"
               >
                 <div className="text-3xl">📄</div>
                 <div>
-                  <div className="text-sm font-bold text-ink">Seret file ke sini atau pilih dari perangkat</div>
-                  <p className="text-xs text-muted mt-1">
+                  <div className="text-sm font-bold text-base-content">Seret file ke sini atau pilih dari perangkat</div>
+                  <p className="text-xs text-base-content/60 mt-1">
                     Mendukung Excel (<code>.xlsx</code>, <code>.xls</code>), <code>.csv</code>, <code>.tsv</code>, dan <code>.json</code>
                   </p>
                 </div>
@@ -364,7 +366,7 @@ export function BulkImportDrawer({
                   type="button"
                   disabled={busy}
                   onClick={() => fileInputRef.current?.click()}
-                  className="btn btn-sm bg-accent hover:opacity-90 border-0 text-white rounded-xl px-5"
+                  className="btn btn-sm btn-primary px-5"
                 >
                   {busy ? 'Membaca file...' : 'Pilih File'}
                 </button>
@@ -380,14 +382,14 @@ export function BulkImportDrawer({
                       ? 'Tempel langsung baris dari Excel / Google Sheets (Tab), CSV, atau array JSON:\nせんせい\tsensei\tGuru\t先生\tKata Benda'
                       : 'Tempel langsung baris dari Excel / Google Sheets (Tab), CSV, atau array JSON:\n山\tサン\tやま\tGunung\tTiga puncak gunung'
                   }
-                  className="textarea textarea-bordered w-full bg-bg border-line font-mono text-xs leading-relaxed"
+                  className="textarea w-full font-mono text-xs leading-relaxed"
                 />
               </div>
             )}
           </div>
 
           {parseError && (
-            <div className="alert alert-error text-xs sm:text-sm py-2.5 rounded-xl">
+            <div role="alert" className="alert alert-error alert-soft text-xs sm:text-sm py-2.5">
               <span>{parseError}</span>
             </div>
           )}
@@ -397,55 +399,55 @@ export function BulkImportDrawer({
       {/* STEP 1: PRATINJAU & VALIDASI */}
       {step === 1 && preview && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/60">
             <span>
-              Sumber: <strong className="text-ink">{fileName}</strong> · Format:{' '}
-              <span className="uppercase font-bold text-accent">{preview.format}</span>
+              Sumber: <strong className="text-base-content">{fileName}</strong> · Format:{' '}
+              <span className="uppercase font-bold text-primary">{preview.format}</span>
             </span>
             {preview.errorCount > 0 && (
               <button
                 type="button"
                 onClick={() => downloadErrorReport(preview.rows, kind)}
-                className="btn btn-xs btn-outline border-error/50 text-error rounded-lg"
+                className="btn btn-xs btn-outline btn-error"
               >
                 Unduh Baris Error ({preview.errorCount})
               </button>
             )}
           </div>
 
-          {/* 3 Summary Cards */}
-          <div className="grid grid-cols-3 gap-2.5">
-            <div className="bg-bg/50 border border-ok/40 rounded-xl p-3">
-              <div className="text-[11px] text-ok font-semibold">Baru</div>
-              <div className="text-xl font-black text-ink tabular-nums">{preview.newCount}</div>
+          {/* 3 Summary Stats */}
+          <div className="stats stats-horizontal bg-base-200 border border-base-300 w-full">
+            <div className="stat py-2.5 px-3">
+              <div className="stat-title text-success font-semibold text-[11px]">Baru</div>
+              <div className="stat-value text-xl font-black text-base-content tabular-nums">{preview.newCount}</div>
             </div>
-            <div className="bg-bg/50 border border-accent/40 rounded-xl p-3">
-              <div className="text-[11px] text-accent font-semibold">Sudah Ada (Duplikat)</div>
-              <div className="text-xl font-black text-ink tabular-nums">{preview.duplicateCount}</div>
+            <div className="stat py-2.5 px-3">
+              <div className="stat-title text-primary font-semibold text-[11px]">Sudah Ada (Duplikat)</div>
+              <div className="stat-value text-xl font-black text-base-content tabular-nums">{preview.duplicateCount}</div>
             </div>
-            <div className="bg-bg/50 border border-error/40 rounded-xl p-3">
-              <div className="text-[11px] text-error font-semibold">Error (Dilewati)</div>
-              <div className="text-xl font-black text-ink tabular-nums">{preview.errorCount}</div>
+            <div className="stat py-2.5 px-3">
+              <div className="stat-title text-error font-semibold text-[11px]">Error (Dilewati)</div>
+              <div className="stat-value text-xl font-black text-base-content tabular-nums">{preview.errorCount}</div>
             </div>
           </div>
 
           {/* Duplicate Handling Strategy */}
           {preview.duplicateCount > 0 && (
-            <div className="bg-bg/60 border border-line rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="bg-base-200/60 border border-base-300 rounded-box p-3 flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs">
-                <strong className="text-ink">Penanganan {preview.duplicateCount} data duplikat:</strong>
-                <div className="text-[11px] text-muted">
+                <strong className="text-base-content">Penanganan {preview.duplicateCount} data duplikat:</strong>
+                <div className="text-[11px] text-base-content/60">
                   {kind === 'kanji'
                     ? 'Mode Perbarui tetap mempertahankan gambar ilustrasi manual yang sudah ada.'
                     : 'Mode Perbarui menimpa arti/contoh lama tanpa membuat kartu ganda.'}
                 </div>
               </div>
-              <div className="join bg-pill p-0.5 rounded-lg border border-line">
+              <div className="join">
                 <button
                   type="button"
                   onClick={() => setDupStrategy('skip')}
-                  className={`join-item btn btn-xs border-0 ${
-                    dupStrategy === 'skip' ? 'bg-accent text-white' : 'btn-ghost text-muted'
+                  className={`join-item btn btn-xs ${
+                    dupStrategy === 'skip' ? 'btn-primary' : 'btn-outline border-base-300'
                   }`}
                 >
                   Lewati (Skip)
@@ -453,8 +455,8 @@ export function BulkImportDrawer({
                 <button
                   type="button"
                   onClick={() => setDupStrategy('update')}
-                  className={`join-item btn btn-xs border-0 ${
-                    dupStrategy === 'update' ? 'bg-accent text-white' : 'btn-ghost text-muted'
+                  className={`join-item btn btn-xs ${
+                    dupStrategy === 'update' ? 'btn-primary' : 'btn-outline border-base-300'
                   }`}
                 >
                   Perbarui (Update)
@@ -478,9 +480,7 @@ export function BulkImportDrawer({
                 type="button"
                 onClick={() => setFilterStatus(key)}
                 className={`btn btn-xs rounded-full ${
-                  filterStatus === key
-                    ? 'bg-accent text-white border-0'
-                    : 'bg-pill border-line text-muted hover:text-ink'
+                  filterStatus === key ? 'btn-primary' : 'btn-soft'
                 }`}
               >
                 {label}
@@ -489,7 +489,7 @@ export function BulkImportDrawer({
           </div>
 
           {/* Preview Table */}
-          <div className="overflow-x-auto max-h-[320px] border border-line rounded-xl bg-bg/30">
+          <div className="overflow-x-auto max-h-[320px] border border-base-300 rounded-box bg-base-100">
             <table className="table table-xs table-pin-rows">
               <thead>
                 <tr>
@@ -503,7 +503,7 @@ export function BulkImportDrawer({
               <tbody>
                 {filteredRows.map((row) => (
                   <tr key={`${row.rowNumber}-${row.rawPreview.kana ?? row.rawPreview.kanji}`}>
-                    <th className="text-muted tabular-nums">{row.rowNumber}</th>
+                    <th className="text-base-content/60 tabular-nums">{row.rowNumber}</th>
                     <td>
                       {row.status === 'new' && (
                         <span className="badge badge-soft badge-success badge-xs font-semibold">Baru</span>
@@ -517,12 +517,12 @@ export function BulkImportDrawer({
                         <span className="badge badge-soft badge-error badge-xs font-semibold">Error</span>
                       )}
                     </td>
-                    <td className="font-japanese font-bold text-ink">
+                    <td className="font-japanese font-bold text-base-content">
                       {kind === 'vocab' ? (
                         <>
                           {row.rawPreview.kanji || row.rawPreview.kana || '-'}
                           {row.rawPreview.kanji && (
-                            <span className="block text-[10px] font-normal text-muted">{row.rawPreview.kana}</span>
+                            <span className="block text-[10px] font-normal text-base-content/60">{row.rawPreview.kana}</span>
                           )}
                         </>
                       ) : (
@@ -534,9 +534,9 @@ export function BulkImportDrawer({
                       {row.status === 'error' ? (
                         <span className="text-error font-medium">{row.errors.join('; ')}</span>
                       ) : row.status === 'duplicate' ? (
-                        <span className="text-muted">Sudah ada di bab ini</span>
+                        <span className="text-base-content/60">Sudah ada di bab ini</span>
                       ) : (
-                        <span className="text-muted">Siap disimpan</span>
+                        <span className="text-base-content/60">Siap disimpan</span>
                       )}
                     </td>
                   </tr>
@@ -547,7 +547,7 @@ export function BulkImportDrawer({
 
           {busy && progress.total > 0 && (
             <div className="space-y-1">
-              <div className="flex justify-between text-xs text-muted">
+              <div className="flex justify-between text-xs text-base-content/60">
                 <span>Mengirim batch ke Supabase...</span>
                 <span>
                   {progress.done} / {progress.total}
@@ -558,7 +558,7 @@ export function BulkImportDrawer({
           )}
 
           {importError && (
-            <div className="alert alert-error text-xs sm:text-sm py-2.5 rounded-xl">
+            <div role="alert" className="alert alert-error alert-soft text-xs sm:text-sm py-2.5">
               <span>{importError}</span>
             </div>
           )}
@@ -570,25 +570,25 @@ export function BulkImportDrawer({
         <div className="py-8 text-center space-y-4">
           <div className="text-4xl">✅</div>
           <div>
-            <h3 className="text-lg font-bold text-ink m-0">Import {labelItem} Selesai!</h3>
-            <p className="text-xs text-muted mt-1">Data pada {chapterLabel} sudah diperbarui.</p>
+            <h3 className="text-lg font-bold text-base-content m-0">Import {labelItem} Selesai!</h3>
+            <p className="text-xs text-base-content/60 mt-1">Data pada {chapterLabel} sudah diperbarui.</p>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 max-w-lg mx-auto text-left">
-            <div className="bg-bg/50 border border-ok/40 rounded-xl p-3">
-              <div className="text-[11px] text-ok font-semibold">Ditambah</div>
-              <div className="text-xl font-black text-ink">{result.added}</div>
+          <div className="stats stats-vertical sm:stats-horizontal bg-base-200 border border-base-300 max-w-lg mx-auto w-full">
+            <div className="stat py-3 px-3">
+              <div className="stat-title text-success font-semibold text-[11px]">Ditambah</div>
+              <div className="stat-value text-xl font-black text-base-content">{result.added}</div>
             </div>
-            <div className="bg-bg/50 border border-accent/40 rounded-xl p-3">
-              <div className="text-[11px] text-accent font-semibold">Diperbarui</div>
-              <div className="text-xl font-black text-ink">{result.updated}</div>
+            <div className="stat py-3 px-3">
+              <div className="stat-title text-primary font-semibold text-[11px]">Diperbarui</div>
+              <div className="stat-value text-xl font-black text-base-content">{result.updated}</div>
             </div>
-            <div className="bg-bg/50 border border-line rounded-xl p-3">
-              <div className="text-[11px] text-muted font-semibold">Dilewati</div>
-              <div className="text-xl font-black text-ink">{result.skipped}</div>
+            <div className="stat py-3 px-3">
+              <div className="stat-title text-base-content/60 font-semibold text-[11px]">Dilewati</div>
+              <div className="stat-value text-xl font-black text-base-content">{result.skipped}</div>
             </div>
-            <div className="bg-bg/50 border border-error/40 rounded-xl p-3">
-              <div className="text-[11px] text-error font-semibold">Error</div>
-              <div className="text-xl font-black text-ink">{result.errors}</div>
+            <div className="stat py-3 px-3">
+              <div className="stat-title text-error font-semibold text-[11px]">Error</div>
+              <div className="stat-value text-xl font-black text-base-content">{result.errors}</div>
             </div>
           </div>
         </div>

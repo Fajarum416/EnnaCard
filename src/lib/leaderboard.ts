@@ -24,6 +24,9 @@ export interface LeaderboardEntry {
   rank: number
   displayName: string
   avatarUrl: string | null
+  banner?: string | null
+  cardFrame?: string | null
+  motto?: string | null
   learningLevel: LearningLevel
   leagueTier: LeagueTier
   score: number
@@ -37,6 +40,9 @@ export interface LeaderboardMe {
   rank: number | null
   displayName?: string
   avatarUrl?: string | null
+  banner?: string | null
+  cardFrame?: string | null
+  motto?: string | null
   learningLevel?: LearningLevel
   score: number
   masteredCount: number
@@ -89,6 +95,9 @@ interface RawLeaderboardEntry {
   rank?: number
   display_name?: string
   avatar_url?: string | null
+  banner?: string | null
+  card_frame?: string | null
+  motto?: string | null
   learning_level?: string | null
   league_tier?: string | null
   score?: number
@@ -102,6 +111,9 @@ interface RawLeaderboardMe {
   rank?: number | null
   display_name?: string
   avatar_url?: string | null
+  banner?: string | null
+  card_frame?: string | null
+  motto?: string | null
   learning_level?: string | null
   score?: number
   mastered_count?: number
@@ -273,6 +285,8 @@ export interface SessionXpOptions {
   priorCorrectToday?: number
   priorFlashcardXpToday?: number
   priorBonusesToday?: number
+  /** Lewati bonus akurasi (mis. bonus bab ini sudah terpakai hari ini). */
+  skipBonus?: boolean
 }
 
 /**
@@ -313,6 +327,7 @@ export function computeSessionXp(
 
   let bonusXp = 0
   if (
+    !options?.skipBonus &&
     safeTotal >= MIN_BONUS_CARDS &&
     safeCorrect * 10 >= safeTotal * 9 &&
     priorCorrect < DAILY_REDUCED_XP_CORRECT &&
@@ -410,6 +425,9 @@ export async function fetchLeaderboard(
     rank: Number(e.rank) || i + 1,
     displayName: e.display_name || 'Pelajar',
     avatarUrl: e.avatar_url ?? null,
+    banner: e.banner ?? null,
+    cardFrame: e.card_frame ?? null,
+    motto: e.motto ?? null,
     learningLevel: normalizeLevel(e.learning_level),
     leagueTier: normalizeLeagueTier(e.league_tier),
     score: Number(e.score) || 0,
@@ -424,6 +442,9 @@ export async function fetchLeaderboard(
         rank: raw.me.rank ?? null,
         displayName: raw.me.display_name,
         avatarUrl: raw.me.avatar_url ?? null,
+        banner: raw.me.banner ?? null,
+        cardFrame: raw.me.card_frame ?? null,
+        motto: raw.me.motto ?? null,
         learningLevel: normalizeLevel(raw.me.learning_level),
         score: Number(raw.me.score) || 0,
         masteredCount: Number(raw.me.mastered_count) || 0,
@@ -492,6 +513,10 @@ export interface LeaderboardStudentProfile {
   entryKey: string
   displayName: string
   avatarUrl: string | null
+  banner?: string | null
+  cardFrame?: string | null
+  motto?: string | null
+  teacherName?: string | null
   learningLevel: LearningLevel
   leagueTier: LeagueTier
   highestLeagueTier: LeagueTier
@@ -535,6 +560,10 @@ interface RawLeaderboardProfileRpc {
   entry_key?: string
   display_name?: string
   avatar_url?: string | null
+  banner?: string | null
+  card_frame?: string | null
+  motto?: string | null
+  teacher_name?: string | null
   learning_level?: string | null
   league_tier?: string | null
   highest_league_tier?: string | null
@@ -589,20 +618,30 @@ export async function fetchMyDailyXpStatus(): Promise<{
   todayCorrect: number
   todayFlashcardXp: number
   todayBonuses: number
+  bonusChaptersToday: string[]
 }> {
-  if (!supabase) return { todayCorrect: 0, todayFlashcardXp: 0, todayBonuses: 0 }
+  if (!supabase) {
+    return { todayCorrect: 0, todayFlashcardXp: 0, todayBonuses: 0, bonusChaptersToday: [] }
+  }
   const { data, error } = await supabase.rpc('get_my_daily_xp_status')
-  if (error || !data) return { todayCorrect: 0, todayFlashcardXp: 0, todayBonuses: 0 }
+  if (error || !data) {
+    return { todayCorrect: 0, todayFlashcardXp: 0, todayBonuses: 0, bonusChaptersToday: [] }
+  }
   const raw = data as {
     today_quiz_correct?: number
     today_correct?: number
     today_flashcard_xp?: number
     today_bonuses?: number
+    bonus_chapters_today?: unknown
   }
+  const bonusChaptersToday = Array.isArray(raw.bonus_chapters_today)
+    ? raw.bonus_chapters_today.filter((item): item is string => typeof item === 'string')
+    : []
   return {
     todayCorrect: Math.max(0, Number(raw.today_quiz_correct ?? raw.today_correct) || 0),
     todayFlashcardXp: Math.max(0, Number(raw.today_flashcard_xp) || 0),
     todayBonuses: Math.max(0, Number(raw.today_bonuses) || 0),
+    bonusChaptersToday,
   }
 }
 
@@ -638,6 +677,10 @@ export async function fetchLeaderboardProfile(
     entryKey: raw.entry_key || entryKey,
     displayName: raw.display_name || 'Pelajar',
     avatarUrl: raw.avatar_url ?? null,
+    banner: raw.banner ?? null,
+    cardFrame: raw.card_frame ?? null,
+    motto: raw.motto ?? null,
+    teacherName: raw.teacher_name ?? null,
     learningLevel: normalizeLevel(raw.learning_level),
     leagueTier: normalizeLeagueTier(raw.league_tier),
     highestLeagueTier: normalizeLeagueTier(raw.highest_league_tier),

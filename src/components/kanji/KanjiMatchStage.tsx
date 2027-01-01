@@ -174,10 +174,10 @@ export function KanjiMatchStage({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -14 }}
       transition={{ type: 'spring', stiffness: 280, damping: 24 }}
-      className="bg-panel border-2 border-line rounded-3xl p-3.5 sm:p-6 w-full space-y-3.5 sm:space-y-5 shadow-sm"
+      className="card bg-base-100 border border-base-300 px-4 py-6 sm:px-6 sm:py-8 w-full space-y-6"
     >
       {/* Target Grid (Images or Fallback Meanings) */}
-      <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3.5 sm:gap-6 md:gap-8 max-w-[400px] sm:max-w-none mx-auto w-full">
+      <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3 sm:gap-5 max-w-[400px] sm:max-w-none mx-auto w-full">
         {round.targets.map((item) => {
           const isMatched = matchedIds.includes(item.id)
           const isHovered = hoveredTargetId === item.id
@@ -204,18 +204,18 @@ export function KanjiMatchStage({
                       : { scale: 1, x: 0 }
               }
               transition={{ duration: isShaking ? 0.35 : 0.2 }}
-              className={`relative overflow-hidden rounded-2xl border-2 aspect-square w-full sm:w-44 md:w-52 lg:w-56 shrink-0 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:cursor-default ${
+              className={`relative overflow-hidden rounded-box border aspect-square w-full sm:w-44 md:w-48 shrink-0 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:cursor-default ${
                 hasImage ? 'p-0' : 'p-2.5 sm:p-3.5'
               } ${
                 isMatched
                   ? 'bg-success/10 border-success text-success'
                   : isHovered || isSelected
-                    ? 'bg-accent/10 border-accent shadow-md'
+                    ? 'bg-primary/10 border-primary'
                     : isShaking
                       ? 'bg-error/10 border-error'
                       : hasImage
-                        ? 'bg-bg/70 border-line hover:border-accent/50'
-                        : 'bg-bg/70 border-dashed border-line hover:border-accent/50'
+                        ? 'bg-base-200/70 border-base-300 hover:border-primary/50'
+                        : 'bg-base-200/70 border-dashed border-base-300 hover:border-primary/50'
               }`}
             >
               {hasImage ? (
@@ -230,7 +230,7 @@ export function KanjiMatchStage({
                 />
               ) : (
                 <div className="px-2 py-2 flex items-center justify-center">
-                  <span className="text-sm sm:text-lg font-extrabold font-meaning text-ink leading-snug break-words">
+                  <span className="text-sm sm:text-base font-bold text-base-content leading-snug break-words">
                     {item.meaning}
                   </span>
                 </div>
@@ -241,14 +241,14 @@ export function KanjiMatchStage({
                   initial={{ scale: 0.6, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 20 }}
-                  className={`flex items-center justify-center bg-success text-white w-7 h-7 sm:w-8 sm:h-8 rounded-full text-sm font-bold shadow-sm ${
+                  className={`flex items-center justify-center bg-success text-success-content w-7 h-7 sm:w-8 sm:h-8 rounded-full text-sm font-bold ${
                     hasImage ? 'absolute bottom-2 left-1/2 -translate-x-1/2' : ''
                   }`}
                 >
                   <span>✓</span>
                 </motion.div>
               ) : !hasImage ? (
-                <span className="text-[11px] font-medium text-muted">
+                <span className="text-[11px] font-medium text-base-content/55">
                   Pasangkan Kanji
                 </span>
               ) : null}
@@ -258,11 +258,11 @@ export function KanjiMatchStage({
       </div>
 
       {/* Draggable Kanji Bank */}
-      <div className="pt-2 border-t border-line/70 space-y-2">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-muted text-center">
+      <div className="pt-2 border-t border-base-300 space-y-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wider text-base-content/60 text-center">
           Pilih / Tarik Kanji
         </div>
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3 sm:gap-6 md:gap-8 max-w-[400px] sm:max-w-none mx-auto w-full">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:justify-center gap-3 sm:gap-5 max-w-[400px] sm:max-w-none mx-auto w-full">
           {round.draggables.map((item) => {
             const isMatched = matchedIds.includes(item.id)
             const isSelected = selectedKanjiId === item.id
@@ -272,7 +272,7 @@ export function KanjiMatchStage({
               return (
                 <div
                   key={item.id}
-                  className="h-14 sm:h-24 w-full sm:w-44 md:w-52 lg:w-56 shrink-0 rounded-xl sm:rounded-2xl border border-dashed border-line/50 bg-pill/20 flex items-center justify-center text-[11px] sm:text-xs text-muted/60 select-none"
+                  className="h-14 sm:h-20 w-full sm:w-44 md:w-48 shrink-0 rounded-box border border-dashed border-base-300 bg-base-200/40 flex items-center justify-center text-[11px] sm:text-xs text-base-content/50 select-none"
                 >
                   Cocok ✓
                 </div>
@@ -318,20 +318,20 @@ export function KanjiMatchStage({
                   if (Date.now() - lastDragEndAtRef.current < 150) return
                   handleSelectKanji(item.id)
                 }}
-                className="relative w-full sm:w-44 md:w-52 lg:w-56 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
+                className="relative w-full sm:w-44 md:w-48 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
               >
                 <motion.div
                   animate={isShaking ? { x: [0, -7, 7, -5, 5, 0] } : { x: 0 }}
                   transition={{ duration: 0.3 }}
-                  className={`h-14 sm:h-24 rounded-xl sm:rounded-2xl border-2 px-2 py-1 sm:py-2 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`h-14 sm:h-20 rounded-box border px-2 py-1 sm:py-2 flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     isSelected
-                      ? 'bg-accent/15 border-accent text-accent shadow-sm'
+                      ? 'bg-primary/15 border-primary text-primary'
                       : isShaking
                         ? 'bg-error/10 border-error text-error'
-                        : 'bg-pill/70 hover:bg-pill border-line text-ink hover:border-accent/60'
+                        : 'bg-base-200 hover:bg-base-300/70 border-base-300 text-base-content hover:border-primary/60'
                   }`}
                 >
-                  <span className="text-xl sm:text-4xl font-medium font-japanese leading-none">
+                  <span className="text-xl sm:text-4xl font-bold font-jp leading-none">
                     {item.kanji}
                   </span>
                 </motion.div>

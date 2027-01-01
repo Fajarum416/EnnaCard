@@ -221,6 +221,24 @@ export function buildCompoundQuestions(
 }
 
 /**
+ * Menghitung jumlah soal yang dinilai dalam 1 sesi kuis Kanji penuh
+ * (1:1 dengan jumlah item yang dinilai oleh `buildKanjiQuizPlan`):
+ * - Match: `items.length` soal jika `items.length >= 2`, selain itu 0
+ * - Choice: `items.length` soal
+ * - Compound: +1 soal per item dengan panjang karakter `item.kanji.trim()` antara 2–6
+ */
+export function countKanjiQuizQuestions(items: Pick<KanjiItem, 'kanji'>[]): number {
+  if (items.length === 0) return 0
+  const matchCount = items.length >= 2 ? items.length : 0
+  const choiceCount = items.length
+  const compoundCount = items.reduce((acc, item) => {
+    const len = Array.from(item.kanji.trim()).length
+    return len >= 2 && len <= 6 ? acc + 1 : acc
+  }, 0)
+  return matchCount + choiceCount + compoundCount
+}
+
+/**
  * Menyusun rencana sesi kuis bertahap otomatis (Cocokkan -> Pilihan Ganda -> Rangkai).
  */
 export function buildKanjiQuizPlan(

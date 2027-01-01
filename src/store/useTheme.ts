@@ -35,7 +35,7 @@ const applyTheme = (theme: Theme) => {
   }
   const metaThemeColor = document.querySelector('meta[name="theme-color"]')
   if (metaThemeColor) {
-    metaThemeColor.setAttribute('content', theme === 'dark' ? '#090d16' : '#f8fafc')
+    metaThemeColor.setAttribute('content', theme === 'dark' ? '#0b0f17' : '#f7f8fa')
   }
 }
 

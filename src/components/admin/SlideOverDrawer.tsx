@@ -76,29 +76,29 @@ export function SlideOverDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`fixed top-0 right-0 bottom-0 w-full ${maxWidthClass} bg-panel border-l border-line shadow-2xl flex flex-col transform transition-transform duration-300 ease-out ${
+        className={`fixed top-0 right-0 bottom-0 w-full ${maxWidthClass} bg-base-100 border-l border-base-300 shadow-2xl flex flex-col transform transition-transform duration-300 ease-out ${
           open ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-line shrink-0 space-y-2.5 bg-panel">
+        <div className="px-4 sm:px-6 py-4 border-b border-base-300 shrink-0 space-y-2.5 bg-base-100">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={`badge badge-soft badge-xs font-bold ${
-                    mode === 'edit' ? 'badge-info' : 'badge-accent'
+                    mode === 'edit' ? 'badge-info' : 'badge-primary'
                   }`}
                 >
                   {mode === 'edit' ? 'Mode Edit' : 'Tambah Baru'}
                 </span>
                 {subtitle && (
-                  <span className="text-[11px] md:text-xs font-medium text-muted truncate">
+                  <span className="text-[11px] md:text-xs font-medium text-base-content/60 truncate">
                     {subtitle}
                   </span>
                 )}
               </div>
-              <h3 className="text-base sm:text-lg font-bold text-ink m-0 leading-snug">
+              <h3 className="text-base sm:text-lg font-bold text-base-content m-0 leading-snug">
                 {title}
               </h3>
             </div>
@@ -108,7 +108,7 @@ export function SlideOverDrawer({
               disabled={busy}
               onClick={onClose}
               aria-label="Tutup panel"
-              className="w-8 h-8 rounded-lg bg-pill hover:bg-pill-on border border-line text-ink flex items-center justify-center cursor-pointer transition-colors shrink-0 disabled:opacity-50"
+              className="btn btn-ghost btn-sm btn-square shrink-0"
             >
               <svg className="w-4 h-4 fill-current" viewBox="0 0 512 512">
                 <polygon points="400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49" />
@@ -118,8 +118,8 @@ export function SlideOverDrawer({
 
           {/* Highlight Target Banner in Edit Mode */}
           {mode === 'edit' && editTarget && (
-            <div className="bg-info/10 border border-info/30 rounded-xl px-3 py-2 text-xs text-ink flex items-center gap-2">
-              <svg className="w-4 h-4 text-info shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+            <div role="alert" className="alert alert-info alert-soft py-2 px-3 text-xs flex items-center gap-2">
+              <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125" />
               </svg>
               <div className="min-w-0 flex-1">{editTarget}</div>
@@ -139,21 +139,21 @@ export function SlideOverDrawer({
                     type="button"
                     disabled={!allowed}
                     onClick={() => allowed && onStepChange?.(idx)}
-                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all ${
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-box border text-left transition-all ${
                       isCurrent
-                        ? 'bg-accent/10 border-accent text-ink shadow-xs'
+                        ? 'bg-primary/10 border-primary text-base-content shadow-xs'
                         : isPast
-                          ? 'bg-pill/70 border-line text-ink hover:border-accent/40'
-                          : 'bg-bg/50 border-line/70 text-muted'
+                          ? 'bg-base-200 border-base-300 text-base-content hover:border-primary/40'
+                          : 'bg-base-200/50 border-base-300/70 text-base-content/55'
                     } ${allowed ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
                   >
                     <span
                       className={`w-5 h-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
                         isCurrent
-                          ? 'bg-accent text-white'
+                          ? 'bg-primary text-primary-content'
                           : isPast
-                            ? 'bg-ok text-white'
-                            : 'bg-pill border border-line text-muted'
+                            ? 'bg-success text-success-content'
+                            : 'bg-base-200 border border-base-300 text-base-content/60'
                       }`}
                     >
                       {isPast ? '✓' : idx + 1}
@@ -161,7 +161,7 @@ export function SlideOverDrawer({
                     <div className="min-w-0">
                       <div className="text-[11px] font-bold truncate leading-tight">{step.label}</div>
                       {step.optional && (
-                        <div className="text-[10px] text-muted leading-tight">Opsional</div>
+                        <div className="text-[10px] text-base-content/55 leading-tight">Opsional</div>
                       )}
                     </div>
                   </button>
@@ -178,7 +178,7 @@ export function SlideOverDrawer({
 
         {/* Sticky Footer */}
         {footer && (
-          <div className="px-4 sm:px-6 py-3.5 border-t border-line bg-panel shrink-0">
+          <div className="px-4 sm:px-6 py-3.5 border-t border-base-300 bg-base-100 shrink-0">
             {footer}
           </div>
         )}
@@ -200,10 +200,10 @@ interface FieldLabelProps {
 export function FieldLabel({ label, required, changed, hint }: FieldLabelProps) {
   return (
     <div className="flex items-center justify-between gap-2 mb-1">
-      <span className="text-xs font-semibold text-ink">
+      <span className="text-xs font-semibold text-base-content">
         {label}
         {required && <span className="text-error ml-0.5">*</span>}
-        {hint && <span className="text-[11px] font-normal text-muted ml-1">({hint})</span>}
+        {hint && <span className="text-[11px] font-normal text-base-content/60 ml-1">({hint})</span>}
       </span>
       {changed && (
         <span className="badge badge-soft badge-warning badge-xs font-bold">Diubah</span>

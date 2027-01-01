@@ -58,6 +58,14 @@ describe('leaderboard helpers v4', () => {
     expect(
       computeSessionXp('vocab', 10, 10, { priorCorrectToday: 100, priorBonusesToday: 0 }),
     ).toBe(0)
+
+    // skipBonus = true (bonus bab sudah terpakai hari ini) -> hanya XP dasar
+    expect(
+      computeSessionXp('kanji', 20, 20, { priorCorrectToday: 0, priorBonusesToday: 0, skipBonus: true }),
+    ).toBe(60)
+    expect(
+      computeSessionXp('vocab', 10, 10, { priorCorrectToday: 0, priorBonusesToday: 0, skipBonus: true }),
+    ).toBe(20)
   })
 
   it('memisahkan Top 3 ke urutan visual podium [#2, #1, #3] dan sisa daftar #4+', () => {

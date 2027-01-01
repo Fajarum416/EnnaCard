@@ -100,97 +100,97 @@ export function KanjiChoiceStage({
         : 'Pilih arti yang paling tepat untuk Kanji di atas'
 
   return (
-    <div className="space-y-4">
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={`${item.id}-${itemIndex}`}
-          initial={{ opacity: 0, x: 28, scale: 0.98 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          exit={{ opacity: 0, x: -28, scale: 0.98 }}
-          transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-          className="bg-panel border-2 border-line rounded-3xl h-[230px] sm:h-[270px] p-4 sm:p-7 flex flex-col justify-between text-center shadow-sm"
-        >
-          <div className="w-full grid grid-cols-3 items-center text-xs text-muted">
-            <span className="justify-self-start badge badge-soft badge-primary badge-sm font-semibold whitespace-nowrap">
-              {KANJI_CHOICE_DIRECTION_LABELS[direction]}
-            </span>
-            <span className="justify-self-center font-bold text-ink tabular-nums">
-              {itemIndex + 1} <span className="font-normal text-muted">/ {totalItems}</span>
-            </span>
-            <span className="justify-self-end hidden sm:inline">Tekan 1–4</span>
-          </div>
-
-          <div className="flex-1 flex flex-col items-center justify-center px-2">
-            {direction === 'meaning_to_kanji' ? (
-              <div className={`${getVocabMeaningSize(item.meaning)} font-black text-accent font-meaning leading-snug break-words max-w-2xl`}>
-                {item.meaning}
-              </div>
-            ) : (
-              <div
-                className={`${getKanjiDisplaySize(item.kanji)} font-normal text-ink font-japanese leading-tight max-w-full ${
-                  item.kanji.trim().length <= 9 ? 'whitespace-nowrap' : 'break-words'
-                }`}
-              >
-                {item.kanji}
-              </div>
-            )}
-          </div>
-
-          <div className="text-xs font-medium text-muted">
-            {promptHint}
-          </div>
-        </motion.div>
-      </AnimatePresence>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {options.map((opt, idx) => {
-          const isAnswered = selectedOptionId !== null
-          const isSelected = selectedOptionId === opt.id
-          const isCorrectOption = opt.id === item.id
-
-          let btnStyle = 'bg-panel border-2 border-line hover:border-accent hover:bg-pill/50 text-ink'
-          if (isAnswered) {
-            if (isCorrectOption) {
-              btnStyle = 'bg-success/15 border-2 border-success text-success font-bold'
-            } else if (isSelected) {
-              btnStyle = 'bg-error/15 border-2 border-error text-error font-bold'
-            } else {
-              btnStyle = 'bg-panel border-2 border-line/50 text-muted opacity-60'
-            }
-          }
-
-          return (
-            <motion.button
-              key={opt.id}
-              type="button"
-              disabled={isAnswered}
-              whileTap={!isAnswered ? { scale: 0.97 } : undefined}
-              animate={
-                isAnswered && isCorrectOption
-                  ? { scale: [1, 1.03, 1] }
-                  : isAnswered && isSelected && !isCorrectOption
-                    ? { x: [0, -6, 6, -4, 4, 0] }
-                    : { scale: 1, x: 0 }
-              }
-              transition={{ duration: 0.3 }}
-              onClick={() => handleSelect(opt)}
-              className={`min-h-14 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-semibold flex items-center gap-3 text-left transition-colors cursor-pointer disabled:cursor-default ${btnStyle}`}
-            >
-              <span className="w-6 h-6 rounded-lg bg-pill border border-line text-xs font-bold flex items-center justify-center shrink-0 text-ink">
-                {idx + 1}
+    <div className="card bg-base-100 border border-base-300">
+      <div className="card-body px-4 py-6 sm:px-6 sm:py-8 gap-6">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={`${item.id}-${itemIndex}`}
+            initial={{ opacity: 0, x: 24, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -24, scale: 0.98 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+            className="min-h-[210px] sm:min-h-[240px] flex flex-col justify-between text-center gap-4 py-2"
+          >
+            <div className="w-full grid grid-cols-3 items-center text-[11px] text-base-content/60">
+              <span className="justify-self-start badge badge-soft badge-primary badge-xs font-semibold whitespace-nowrap">
+                {KANJI_CHOICE_DIRECTION_LABELS[direction]}
               </span>
+              <span className="justify-self-center font-bold font-mono text-base-content tabular-nums">
+                {itemIndex + 1} <span className="font-normal text-base-content/55">/ {totalItems}</span>
+              </span>
+              <span className="justify-self-end hidden sm:inline">Tekan 1–4</span>
+            </div>
+
+            <div className="flex-1 flex flex-col items-center justify-center px-2 py-4 sm:py-6">
               {direction === 'meaning_to_kanji' ? (
-                <span className={`${getKanjiOptionSize(opt.kanji)} font-medium font-japanese leading-tight`}>
-                  {opt.kanji}
-                </span>
-              ) : direction === 'kanji_to_reading' ? (
-                <span className="break-words leading-snug font-japanese font-medium">{getKanjiDisplayReading(opt) || '-'}</span>
+                <div className={`${getVocabMeaningSize(item.meaning)} font-bold text-primary leading-snug break-words max-w-2xl`}>
+                  {item.meaning}
+                </div>
               ) : (
-                <span className="break-words leading-snug font-meaning">{opt.meaning}</span>
+                <div
+                  className={`${getKanjiDisplaySize(item.kanji)} font-bold text-base-content font-jp leading-tight max-w-full ${
+                    item.kanji.trim().length <= 9 ? 'whitespace-nowrap' : 'break-words'
+                  }`}
+                >
+                  {item.kanji}
+                </div>
               )}
-            </motion.button>
-          )
-        })}
+            </div>
+
+            <div className="text-xs font-medium text-base-content/60">
+              {promptHint}
+            </div>
+          </motion.div>
+        </AnimatePresence>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+          {options.map((opt, idx) => {
+            const isAnswered = selectedOptionId !== null
+            const isSelected = selectedOptionId === opt.id
+            const isCorrectOption = opt.id === item.id
+
+            let btnStyle = 'btn-outline border-base-300 bg-base-200/50 text-base-content hover:border-primary hover:bg-primary/5'
+            if (isAnswered) {
+              if (isCorrectOption) {
+                btnStyle = 'btn-success btn-soft border-success text-success font-bold'
+              } else if (isSelected) {
+                btnStyle = 'btn-error btn-soft border-error text-error font-bold'
+              } else {
+                btnStyle = 'btn-outline border-base-300/60 text-base-content/45 opacity-60'
+              }
+            }
+
+            return (
+              <motion.button
+                key={opt.id}
+                type="button"
+                disabled={isAnswered}
+                whileTap={!isAnswered ? { scale: 0.98 } : undefined}
+                animate={
+                  isAnswered && isCorrectOption
+                    ? { scale: [1, 1.02, 1] }
+                    : isAnswered && isSelected && !isCorrectOption
+                      ? { x: [0, -6, 6, -4, 4, 0] }
+                      : { scale: 1, x: 0 }
+                }
+                transition={{ duration: 0.3 }}
+                onClick={() => handleSelect(opt)}
+                className={`btn h-auto min-h-[52px] sm:min-h-[56px] py-3 px-4 justify-start gap-3 text-left font-medium cursor-pointer disabled:cursor-default ${btnStyle}`}
+              >
+                <kbd className="kbd kbd-xs font-mono shrink-0">{idx + 1}</kbd>
+                {direction === 'meaning_to_kanji' ? (
+                  <span className={`${getKanjiOptionSize(opt.kanji)} font-bold font-jp leading-tight`}>
+                    {opt.kanji}
+                  </span>
+                ) : direction === 'kanji_to_reading' ? (
+                  <span className="break-words leading-snug font-jp text-sm sm:text-base">{getKanjiDisplayReading(opt) || '-'}</span>
+                ) : (
+                  <span className="break-words leading-snug text-sm sm:text-base">{opt.meaning}</span>
+                )}
+              </motion.button>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

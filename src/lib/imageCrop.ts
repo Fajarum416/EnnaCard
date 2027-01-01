@@ -121,8 +121,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Memotong gambar sesuai area `pixelCrop` ke ukuran persegi `outputSize x outputSize`
- * dalam format WebP (menjaga transparansi alpha channel).
+ * Memotong gambar sesuai area `pixelCrop` ke ukuran `outputSize x outputHeight`
+ * (default persegi `outputSize x outputSize`) dalam format WebP (menjaga transparansi alpha channel).
  */
 export async function cropImageToWebp(
   imageSrc: string,
@@ -130,11 +130,14 @@ export async function cropImageToWebp(
   outputSize: number = 512,
   fileNameBase: string = 'cropped',
   quality: number = 0.88,
+  outputHeight?: number,
 ): Promise<CroppedImageResult> {
   const img = await loadImage(imageSrc)
+  const outW = outputSize
+  const outH = outputHeight ?? outputSize
   const canvas = document.createElement('canvas')
-  canvas.width = outputSize
-  canvas.height = outputSize
+  canvas.width = outW
+  canvas.height = outH
   const ctx = canvas.getContext('2d')
   if (!ctx) {
     throw new Error('Canvas tidak tersedia')
@@ -145,8 +148,8 @@ export async function cropImageToWebp(
   const sw = Math.max(1, Math.round(pixelCrop.width))
   const sh = Math.max(1, Math.round(pixelCrop.height))
 
-  ctx.clearRect(0, 0, outputSize, outputSize)
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outputSize, outputSize)
+  ctx.clearRect(0, 0, outW, outH)
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH)
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
