@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ImageCropModal } from '../../components/ImageCropModal'
 import { SlidingTabs } from '../../components/Segmented'
 import { AdminFlipCard } from '../../components/admin/AdminFlipCard'
 import { FieldLabel, SlideOverDrawer, type DrawerStep } from '../../components/admin/SlideOverDrawer'
@@ -87,6 +88,7 @@ export default function AdminKanji() {
   const [kMeaning, setKMeaning] = useState('')
   const [kMnemonic, setKMnemonic] = useState('')
   const [kImage, setKImage] = useState('')
+  const [pendingKanjiImage, setPendingKanjiImage] = useState<File | null>(null)
   const [kExamples, setKExamples] = useState<KanjiExample[]>([])
 
   useEffect(() => {
@@ -358,19 +360,30 @@ export default function AdminKanji() {
     }
   }
 
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file || !kId) return
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Ukuran gambar maksimal 5 MB.')
+      return
+    }
+    setPendingKanjiImage(file)
+  }
+
+  const handleConfirmKanjiImage = async (croppedFile: File) => {
+    if (!kId) return
     setUploadingImg(true)
     setError(null)
     try {
-      const publicUrl = await uploadKanjiImage(file, kId)
+      const publicUrl = await uploadKanjiImage(croppedFile, kId)
       setKImage(publicUrl)
       showSuccess('Gambar ilustrasi berhasil diunggah.')
     } catch (err: any) {
       setError(err?.message ?? 'Gagal mengunggah gambar ilustrasi')
     } finally {
       setUploadingImg(false)
+      setPendingKanjiImage(null)
     }
   }
 
@@ -468,25 +481,21 @@ export default function AdminKanji() {
   const validPreviewExamples = normalizeExamples(kExamples)
 
   return (
-    <div className="space-y-4 md:space-y-5">
-      {/* Header */}
-      <div>
-        <h2 className="text-base sm:text-xl md:text-2xl font-bold text-ink m-0">CMS Kelola Kanji & Ilustrasi</h2>
-        <p className="text-[11px] sm:text-xs md:text-sm leading-snug text-muted mt-0.5 m-0">
-          Kelola bab & huruf Kanji resmi EnnaCard beserta gambar ilustrasi ke Supabase.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <p className="text-xs text-base-content/65 m-0">
+        Kelola bab &amp; huruf Kanji resmi EnnaCard beserta gambar ilustrasi ke Supabase.
+      </p>
 
       {isBuiltInOnly && (
-        <div className="bg-warning/15 border border-warning/40 text-ink rounded-xl p-3.5 text-xs sm:text-sm flex flex-wrap items-center justify-between gap-3">
+        <div role="alert" className="alert alert-warning alert-soft sm:alert-horizontal text-xs sm:text-sm">
           <span>
-            Data saat ini masih berasal dari fallback kode lokal. Klik <strong>Seed Data Bawaan</strong> agar seluruh bab & Kanji masuk ke Supabase untuk dikelola dan diberi ilustrasi.
+            Data saat ini masih berasal dari fallback kode lokal. Klik <strong>Seed Data Bawaan</strong> agar seluruh bab &amp; Kanji masuk ke Supabase untuk dikelola dan diberi ilustrasi.
           </span>
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleSeed()}
-            className="btn btn-xs sm:btn-sm btn-warning text-white border-0 rounded-xl cursor-pointer shrink-0"
+            className="btn btn-xs sm:btn-sm btn-warning shrink-0"
           >
             Seed Data Bawaan
           </button>
@@ -495,7 +504,7 @@ export default function AdminKanji() {
 
       {/* 1. Pilih Kategori */}
       <div className="space-y-1.5">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
           1. Pilih Kategori
         </div>
         <SlidingTabs
@@ -506,11 +515,11 @@ export default function AdminKanji() {
             setSelectedChapterId('')
             setKanjiSearch('')
           }}
-          className="inline-flex bg-pill border border-line rounded-xl p-1"
-          indicatorClassName="bg-base-100 border border-line rounded-lg shadow-sm"
+          className="inline-flex bg-base-200 border border-base-300 rounded-xl p-1"
+          indicatorClassName="bg-base-100 border border-base-300 rounded-lg"
           buttonClassName="px-4 py-1.5 rounded-lg text-xs md:text-sm font-bold"
-          activeButtonClassName="text-accent"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          activeButtonClassName="text-primary"
+          inactiveButtonClassName="text-base-content/60 hover:text-base-content"
           options={[
             { value: 'n5', label: 'JLPT N5' },
             { value: 'n4', label: 'JLPT N4' },
@@ -520,21 +529,21 @@ export default function AdminKanji() {
       </div>
 
       {/* Ringkasan Statistik Level */}
-      <div className="stats stats-horizontal shadow-sm w-full grid grid-cols-3 bg-panel border border-line rounded-2xl overflow-hidden">
+      <div className="stats stats-horizontal w-full grid grid-cols-3 bg-base-100 border border-base-300 rounded-box overflow-hidden">
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-muted text-[10px] sm:text-xs truncate">Total Bab</div>
-          <div className="stat-value text-ink text-lg sm:text-2xl font-black tabular-nums">{chapters.length}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">{formatKanjiLevel(level)}</div>
+          <div className="stat-title text-base-content/60 text-[10px] sm:text-xs truncate">Total Bab</div>
+          <div className="stat-value text-base-content text-lg sm:text-2xl font-bold tabular-nums">{chapters.length}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">{formatKanjiLevel(level)}</div>
         </div>
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-accent text-[10px] sm:text-xs truncate">Total Kanji</div>
-          <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{totalKanji}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">Semua bab aktif</div>
+          <div className="stat-title text-primary text-[10px] sm:text-xs truncate">Total Kanji</div>
+          <div className="stat-value text-primary text-lg sm:text-2xl font-bold tabular-nums">{totalKanji}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">Semua bab aktif</div>
         </div>
         <div className="stat px-3 py-2.5 sm:px-4 sm:py-3 min-w-0">
-          <div className="stat-title text-ok text-[10px] sm:text-xs truncate">Ada Ilustrasi</div>
-          <div className="stat-value text-ok text-lg sm:text-2xl font-black tabular-nums">{kanjiWithImage}</div>
-          <div className="stat-desc text-muted text-[11px] hidden sm:block">
+          <div className="stat-title text-success text-[10px] sm:text-xs truncate">Ada Ilustrasi</div>
+          <div className="stat-value text-success text-lg sm:text-2xl font-bold tabular-nums">{kanjiWithImage}</div>
+          <div className="stat-desc text-base-content/60 text-[11px] hidden sm:block">
             {totalKanji > 0 ? `${Math.round((kanjiWithImage / totalKanji) * 100)}% bergambar` : '0%'}
           </div>
         </div>
@@ -542,9 +551,9 @@ export default function AdminKanji() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* 2. Pilih Bab (Scroll Independen dengan Batas Bawah Sejajar) */}
-        <div className="lg:col-span-4 bg-panel border border-line rounded-2xl p-3.5 sm:p-4 flex flex-col max-h-[280px] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px]">
-          <div className="space-y-2 pb-3 border-b border-line shrink-0">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+        <div className="lg:col-span-4 bg-base-100 border border-base-300 rounded-box p-3.5 sm:p-4 flex flex-col max-h-[280px] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px]">
+          <div className="space-y-2 pb-3 border-b border-base-300 shrink-0">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
               2. Pilih Bab ({chapters.length})
             </div>
             <div className="flex items-center gap-2">
@@ -553,13 +562,13 @@ export default function AdminKanji() {
                 value={chapterSearch}
                 onChange={(e) => setChapterSearch(e.target.value)}
                 placeholder="Cari bab..."
-                className="flex-1 min-w-0 h-8 rounded-full border border-line bg-bg text-ink text-xs px-3.5 placeholder:text-muted"
+                className="input input-sm flex-1 min-w-0"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={openNewChapter}
-                className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl cursor-pointer shrink-0"
+                className="btn btn-xs sm:btn-sm btn-primary shrink-0"
               >
                 + Tambah Bab
               </button>
@@ -568,7 +577,7 @@ export default function AdminKanji() {
 
           <div className="flex-1 overflow-y-auto space-y-2 pt-3 pr-1">
             {filteredChapters.length === 0 ? (
-              <p className="text-xs text-muted text-center py-6">Bab tidak ditemukan.</p>
+              <p className="text-xs text-base-content/60 text-center py-6">Bab tidak ditemukan.</p>
             ) : (
               filteredChapters.map((ch) => {
                 const isSelected = activeChapter?.id === ch.id
@@ -595,19 +604,19 @@ export default function AdminKanji() {
                       e.preventDefault()
                       void handleMoveKanjiToChapter(draggingIds, ch)
                     }}
-                    className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 ${
+                    className={`p-3 rounded-box border cursor-pointer transition-all flex items-center justify-between gap-2 ${
                       isDragOver
-                        ? 'bg-accent/15 border-accent ring-2 ring-accent/30 scale-[1.01] text-ink shadow-sm'
+                        ? 'bg-primary/15 border-primary ring-2 ring-primary/30 scale-[1.01] text-base-content shadow-sm'
                         : canDrop
-                          ? 'bg-bg/70 border-dashed border-accent/50 hover:border-accent text-ink'
+                          ? 'bg-base-200/70 border-dashed border-primary/50 hover:border-primary text-base-content'
                           : isSelected
-                            ? 'bg-base-200 border-accent text-ink shadow-xs'
-                            : 'bg-bg/50 border-line hover:border-accent/40 text-ink'
+                            ? 'bg-base-200 border-primary text-base-content shadow-xs'
+                            : 'bg-base-200/40 border-base-300 hover:border-primary/40 text-base-content'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="font-bold text-accent">Bab {ch.chapter}</span>
+                        <span className="font-bold text-primary">Bab {ch.chapter}</span>
                         {!ch.published && <span className="badge badge-soft badge-warning badge-xs">Draft</span>}
                         {isDragOver && (
                           <span className="badge badge-accent badge-xs text-white font-bold">
@@ -616,14 +625,14 @@ export default function AdminKanji() {
                         )}
                       </div>
                       <div className="font-bold text-xs sm:text-sm truncate">{ch.title}</div>
-                      <div className="text-[11px] text-muted">{ch.items.length} Kanji</div>
+                      <div className="text-[11px] text-base-content/60">{ch.items.length} Kanji</div>
                     </div>
                     {!ch.id.startsWith('builtin-') && (
                       <div className="flex items-center gap-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => openEditChapter(ch)}
-                          className="btn btn-xs btn-ghost text-muted hover:text-ink"
+                          className="btn btn-xs btn-ghost text-base-content/60 hover:text-base-content"
                           title="Edit Bab"
                         >
                           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="size-3.5">
@@ -651,16 +660,16 @@ export default function AdminKanji() {
         </div>
 
         {/* 3. Isi Bab: Grid Kartu Kanji 3D Flip (Scroll Independen dengan Batas Bawah Sejajar) */}
-        <div className="lg:col-span-8 bg-panel border border-line rounded-2xl p-3.5 sm:p-4 flex flex-col max-h-[75vh] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px] relative">
+        <div className="lg:col-span-8 bg-base-100 border border-base-300 rounded-box p-3.5 sm:p-4 flex flex-col max-h-[75vh] lg:max-h-none lg:h-[calc(100vh-280px)] lg:min-h-[480px] relative">
           {activeChapter ? (
             <>
-              <div className="space-y-3 pb-3 border-b border-line shrink-0">
+              <div className="space-y-3 pb-3 border-b border-base-300 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-base-content/60">
                       3. Kartu Kanji · {formatKanjiLevel(level)}
                     </div>
-                    <h3 className="font-bold text-base md:text-lg text-ink m-0 truncate">{activeChapter.title}</h3>
+                    <h3 className="font-bold text-base md:text-lg text-base-content m-0 truncate">{activeChapter.title}</h3>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {filteredItems.length > 0 && !isBuiltInOnly && movableChapters.length > 0 && (
@@ -672,8 +681,8 @@ export default function AdminKanji() {
                         }}
                         className={`btn btn-xs sm:btn-sm rounded-xl cursor-pointer ${
                           selectMode
-                            ? 'bg-accent/15 border border-accent text-accent font-bold'
-                            : 'btn-outline border-line text-ink'
+                            ? 'bg-primary/15 border border-primary text-primary font-bold'
+                            : 'btn-outline border-base-300 text-base-content'
                         }`}
                       >
                         {selectMode ? 'Batal Pilih' : 'Pindah Bab'}
@@ -683,7 +692,7 @@ export default function AdminKanji() {
                       <button
                         type="button"
                         onClick={toggleFlipAll}
-                        className="btn btn-xs sm:btn-sm btn-outline border-line text-ink rounded-xl cursor-pointer"
+                        className="btn btn-xs sm:btn-sm btn-outline border-base-300 text-base-content rounded-xl cursor-pointer"
                       >
                         {allFilteredFlipped ? 'Tutup Semua' : 'Balik Semua'}
                       </button>
@@ -692,7 +701,7 @@ export default function AdminKanji() {
                       type="button"
                       disabled={busy || isBuiltInOnly}
                       onClick={() => setImportOpen(true)}
-                      className="btn btn-xs sm:btn-sm btn-outline border-line text-ink rounded-xl cursor-pointer"
+                      className="btn btn-xs sm:btn-sm btn-outline border-base-300 text-base-content rounded-xl cursor-pointer"
                     >
                       Import Data
                     </button>
@@ -700,7 +709,7 @@ export default function AdminKanji() {
                       type="button"
                       disabled={busy || isBuiltInOnly}
                       onClick={openNewKanji}
-                      className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl cursor-pointer"
+                      className="btn btn-xs sm:btn-sm btn-primary"
                     >
                       + Tambah Kanji
                     </button>
@@ -715,29 +724,29 @@ export default function AdminKanji() {
                         value={kanjiSearch}
                         onChange={(e) => setKanjiSearch(e.target.value)}
                         placeholder="Cari kanji, arti, bacaan, atau mnemonic..."
-                        className="w-full sm:max-w-[250px] h-8 rounded-full border border-line bg-bg text-ink text-xs px-3.5 placeholder:text-muted"
+                        className="input input-sm w-full sm:max-w-[250px]"
                       />
                       <select
                         aria-label="Filter kelengkapan kanji"
                         value={kanjiFilter}
                         onChange={(e) => setKanjiFilter(e.target.value as 'all' | 'no-image' | 'no-example')}
-                        className="select select-xs sm:select-sm rounded-full border-line bg-bg text-xs font-medium"
+                        className="select select-sm w-auto text-xs font-medium"
                       >
                         <option value="all">Semua</option>
                         <option value="no-image">Tanpa Gambar</option>
                         <option value="no-example">Tanpa Contoh</option>
                       </select>
                     </div>
-                    <span className="text-[11px] text-muted">
+                    <span className="text-[11px] text-base-content/60">
                       {filteredItems.length} dari {activeChapter.items.length} kartu
                     </span>
                   </div>
                 )}
 
                 {selectMode && !isBuiltInOnly && (
-                  <div className="bg-accent/10 border border-accent/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="bg-primary/10 border border-primary/30 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-accent tabular-nums">{selectedIds.size} dipilih</span>
+                      <span className="font-bold text-primary tabular-nums">{selectedIds.size} dipilih</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -747,7 +756,7 @@ export default function AdminKanji() {
                             setSelectedIds(new Set(filteredItems.map((it) => it.id)))
                           }
                         }}
-                        className="btn btn-xs btn-ghost text-ink underline"
+                        className="btn btn-xs btn-ghost text-base-content underline"
                       >
                         {selectedIds.size === filteredItems.length ? 'Batal Semua' : 'Pilih Semua'}
                       </button>
@@ -757,7 +766,7 @@ export default function AdminKanji() {
                         aria-label="Pilih bab tujuan pindah"
                         value={moveTargetChapterId}
                         onChange={(e) => setMoveTargetChapterId(e.target.value)}
-                        className="select select-xs bg-panel border-line rounded-lg max-w-[200px]"
+                        className="select select-xs bg-base-100 border-base-300 rounded-lg max-w-[200px]"
                       >
                         <option value="">Pindah ke bab...</option>
                         {movableChapters.map((c) => (
@@ -773,7 +782,7 @@ export default function AdminKanji() {
                           const target = movableChapters.find((c) => c.id === moveTargetChapterId)
                           if (target) void handleMoveKanjiToChapter(Array.from(selectedIds), target)
                         }}
-                        className="btn btn-xs bg-accent hover:opacity-90 text-white border-0 rounded-lg font-bold"
+                        className="btn btn-xs btn-primary font-bold"
                       >
                         Pindahkan
                       </button>
@@ -788,9 +797,9 @@ export default function AdminKanji() {
                 className="flex-1 overflow-y-auto pt-3 pr-1"
               >
                 {activeChapter.items.length === 0 ? (
-                  <p className="text-sm text-muted py-12 text-center">Belum ada Kanji di bab ini.</p>
+                  <p className="text-sm text-base-content/60 py-12 text-center">Belum ada Kanji di bab ini.</p>
                 ) : filteredItems.length === 0 ? (
-                  <p className="text-sm text-muted py-12 text-center">Tidak ada Kanji yang cocok.</p>
+                  <p className="text-sm text-base-content/60 py-12 text-center">Tidak ada Kanji yang cocok.</p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 pb-2">
                     {filteredItems.map((item, idx) => (
@@ -819,7 +828,7 @@ export default function AdminKanji() {
                         onDelete={() => void handleDeleteKanji(item.id)}
                         front={
                           <div className="w-full h-full flex flex-col">
-                            <div className="flex items-center justify-between h-5 shrink-0 text-[10px] text-muted">
+                            <div className="flex items-center justify-between h-5 shrink-0 text-[10px] text-base-content/60">
                               <span className="font-bold tabular-nums">#{idx + 1}</span>
                               {item.mnemonic && (
                                 <span className="badge badge-soft badge-neutral badge-xs whitespace-nowrap">Mnemonic</span>
@@ -830,14 +839,14 @@ export default function AdminKanji() {
                                 <img
                                   src={item.image}
                                   alt={item.kanji}
-                                  className="w-16 h-16 rounded-2xl object-cover border border-line bg-bg shadow-xs"
+                                  className="w-16 h-16 rounded-box object-cover border border-base-300 bg-base-200 shadow-xs"
                                 />
                               ) : (
-                                <div className="w-14 h-14 rounded-2xl border border-dashed border-line bg-pill/40 flex items-center justify-center text-[10px] text-muted">
+                                <div className="w-14 h-14 rounded-box border border-dashed border-base-300 bg-base-200/40 flex items-center justify-center text-[10px] text-base-content/60">
                                   Kosong
                                 </div>
                               )}
-                              <div className="font-medium font-japanese text-3xl sm:text-4xl text-ink leading-none">
+                              <div className="font-medium font-japanese text-3xl sm:text-4xl text-base-content leading-none">
                                 {item.kanji}
                               </div>
                             </div>
@@ -845,25 +854,25 @@ export default function AdminKanji() {
                         }
                         back={
                           <div className="w-full space-y-1.5">
-                            <div className="text-xs font-bold font-japanese text-muted">
+                            <div className="text-xs font-bold font-japanese text-base-content/60">
                               {item.kanji} · On: {item.onyomi || '-'} · Kun: {item.kunyomi || '-'}
                             </div>
                             <div
-                              className={`pt-1 border-t border-line/60 font-meaning font-extrabold ${getAdminMeaningSize(item.meaning)} text-accent leading-snug break-words`}
+                              className={`pt-1 border-t border-base-300/60 font-meaning font-extrabold ${getAdminMeaningSize(item.meaning)} text-primary leading-snug break-words`}
                             >
                               {item.meaning}
                             </div>
                             {item.mnemonic && (
-                              <div className="text-[11px] text-muted bg-pill/50 rounded-lg px-2 py-1 leading-snug">
+                              <div className="text-[11px] text-base-content/60 bg-base-200/50 rounded-lg px-2 py-1 leading-snug">
                                 {item.mnemonic}
                               </div>
                             )}
                             {item.examples && item.examples.length > 0 && (
-                              <div className="pt-1 border-t border-line/50 space-y-0.5 text-[11px]">
+                              <div className="pt-1 border-t border-base-300/50 space-y-0.5 text-[11px]">
                                 {item.examples.slice(0, 2).map((ex, exIdx) => (
                                   <div key={exIdx} className="truncate">
-                                    <span className="font-japanese font-semibold text-ink">{ex.word}</span>{' '}
-                                    <span className="font-meaning text-muted">— {ex.meaning}</span>
+                                    <span className="font-japanese font-semibold text-base-content">{ex.word}</span>{' '}
+                                    <span className="font-meaning text-base-content/60">— {ex.meaning}</span>
                                   </div>
                                 ))}
                               </div>
@@ -894,14 +903,14 @@ export default function AdminKanji() {
                 <button
                   type="button"
                   onClick={() => gridScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-                  className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-full shadow-lg absolute bottom-4 right-5 z-10 cursor-pointer"
+                  className="btn btn-xs sm:btn-sm btn-primary rounded-full shadow-lg absolute bottom-4 right-5 z-10"
                 >
                   ↑ Ke Atas
                 </button>
               )}
             </>
           ) : (
-            <p className="text-sm text-muted py-12 text-center">Pilih atau buat bab terlebih dahulu.</p>
+            <p className="text-sm text-base-content/60 py-12 text-center">Pilih atau buat bab terlebih dahulu.</p>
           )}
         </div>
       </div>
@@ -931,7 +940,7 @@ export default function AdminKanji() {
               type="button"
               disabled={busy || !chTitle.trim()}
               onClick={() => void saveChapter()}
-              className="btn btn-sm bg-accent hover:opacity-90 text-white border-0"
+              className="btn btn-sm btn-primary"
             >
               {busy ? 'Menyimpan...' : chEditId ? 'Simpan Perubahan' : 'Simpan Bab'}
             </button>
@@ -946,16 +955,16 @@ export default function AdminKanji() {
               required
               changed={Boolean(chOriginal && chLevel !== chOriginal.level)}
             />
-            <div className="grid grid-cols-3 gap-2">
+            <div className="join w-full grid grid-cols-3">
               {(['n5', 'n4', 'jft'] as const).map((lv) => (
                 <button
                   key={lv}
                   type="button"
                   onClick={() => handleDrawerChapterLevelChange(lv)}
-                  className={`py-2 px-3 rounded-xl border text-xs md:text-sm font-bold cursor-pointer transition-all ${
+                  className={`join-item btn btn-sm font-bold ${
                     chLevel === lv
-                      ? 'bg-accent text-white border-accent shadow-xs'
-                      : 'bg-bg border-line text-muted hover:text-ink'
+                      ? 'btn-primary'
+                      : 'btn-outline border-base-300'
                   }`}
                 >
                   {formatKanjiLevel(lv)}
@@ -964,8 +973,8 @@ export default function AdminKanji() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="form-control">
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <fieldset className="fieldset p-0">
               <FieldLabel
                 label="Nomor Bab"
                 required
@@ -977,10 +986,10 @@ export default function AdminKanji() {
                 required
                 value={chNum}
                 onChange={(e) => setChNum(parseInt(e.target.value, 10) || 1)}
-                className="input input-bordered input-sm md:input-md bg-bg border-line"
+                className="input input-sm md:input-md w-full"
               />
-            </label>
-            <label className="form-control flex flex-row items-center gap-2 pt-6 cursor-pointer">
+            </fieldset>
+            <label className="flex flex-row items-center gap-2 pb-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={chPublished}
@@ -991,7 +1000,7 @@ export default function AdminKanji() {
             </label>
           </div>
 
-          <label className="form-control w-full block">
+          <fieldset className="fieldset p-0 w-full">
             <FieldLabel
               label="Judul Bab"
               required
@@ -1002,11 +1011,11 @@ export default function AdminKanji() {
               required
               value={chTitle}
               onChange={(e) => setChTitle(e.target.value)}
-              className="input input-bordered input-sm md:input-md bg-bg border-line w-full"
+              className="input input-sm md:input-md w-full"
             />
-          </label>
+          </fieldset>
 
-          <label className="form-control w-full block">
+          <fieldset className="fieldset p-0 w-full">
             <FieldLabel
               label="Deskripsi"
               hint="Opsional"
@@ -1016,9 +1025,9 @@ export default function AdminKanji() {
               rows={3}
               value={chDesc}
               onChange={(e) => setChDesc(e.target.value)}
-              className="textarea textarea-bordered textarea-sm md:textarea-md bg-bg border-line w-full"
+              className="textarea textarea-sm md:textarea-md w-full"
             />
-          </label>
+          </fieldset>
         </form>
       </SlideOverDrawer>
 
@@ -1046,10 +1055,10 @@ export default function AdminKanji() {
         footer={
           <div className="space-y-2.5">
             {kanjiMode === 'edit' && (
-              <div className="text-[11px] text-muted">
+              <div className="text-[11px] text-base-content/60">
                 {kanjiChangedFields.length > 0 ? (
                   <>
-                    Perubahan: <strong className="text-ink">{kanjiChangedFields.join(', ')}</strong>
+                    Perubahan: <strong className="text-base-content">{kanjiChangedFields.join(', ')}</strong>
                   </>
                 ) : (
                   'Belum ada perubahan'
@@ -1086,7 +1095,7 @@ export default function AdminKanji() {
                     type="button"
                     disabled={!isKanjiStep1Valid}
                     onClick={() => setKanjiStep((s) => Math.min(2, s + 1))}
-                    className="btn btn-sm btn-outline border-line text-ink"
+                    className="btn btn-sm btn-outline border-base-300 text-base-content"
                   >
                     {kanjiStep === 0 ? 'Lanjut (Ilustrasi) →' : 'Lanjut (Contoh) →'}
                   </button>
@@ -1096,7 +1105,7 @@ export default function AdminKanji() {
                     type="button"
                     disabled={busy || uploadingImg || !isKanjiStep1Valid}
                     onClick={() => void saveKanji(true)}
-                    className="btn btn-sm bg-pill hover:bg-pill-on border border-line text-ink"
+                    className="btn btn-sm bg-base-200 hover:bg-base-300 border border-base-300 text-base-content"
                   >
                     Simpan & Tambah Lagi
                   </button>
@@ -1105,7 +1114,7 @@ export default function AdminKanji() {
                   type="button"
                   disabled={busy || uploadingImg || !isKanjiStep1Valid}
                   onClick={() => void saveKanji(false)}
-                  className="btn btn-sm bg-accent hover:opacity-90 text-white border-0"
+                  className="btn btn-sm btn-primary"
                 >
                   {busy ? 'Menyimpan...' : kanjiMode === 'edit' ? 'Simpan Perubahan' : 'Simpan Kanji'}
                 </button>
@@ -1117,19 +1126,19 @@ export default function AdminKanji() {
         {kanjiStep === 0 && (
           <div className="space-y-4">
             {/* Pemilih Kategori & Bab Tujuan */}
-            <div className="bg-bg/50 border border-line rounded-xl p-3 space-y-2.5">
+            <div className="bg-base-200/60 border border-base-300 rounded-box p-3 space-y-2.5">
               <div>
                 <FieldLabel label="Kategori" required />
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="join w-full grid grid-cols-3">
                   {(['n5', 'n4', 'jft'] as const).map((lv) => (
                     <button
                       key={lv}
                       type="button"
                       onClick={() => handleKanjiLevelChange(lv)}
-                      className={`py-1.5 px-2.5 rounded-lg border text-xs font-bold cursor-pointer transition-all ${
+                      className={`join-item btn btn-sm font-bold ${
                         kLevel === lv
-                          ? 'bg-accent text-white border-accent'
-                          : 'bg-panel border-line text-muted hover:text-ink'
+                          ? 'btn-primary'
+                          : 'btn-outline border-base-300 bg-base-100'
                       }`}
                     >
                       {formatKanjiLevel(lv)}
@@ -1138,7 +1147,7 @@ export default function AdminKanji() {
                 </div>
               </div>
 
-              <label className="form-control block">
+              <fieldset className="fieldset p-0">
                 <FieldLabel
                   label="Bab Tujuan"
                   required
@@ -1147,7 +1156,7 @@ export default function AdminKanji() {
                 <select
                   value={kChapterId}
                   onChange={(e) => setKChapterId(e.target.value)}
-                  className="select select-bordered select-sm bg-panel border-line w-full text-xs"
+                  className="select select-sm w-full text-xs"
                 >
                   {drawerChapters.length === 0 ? (
                     <option value="">Belum ada bab di kategori ini</option>
@@ -1159,11 +1168,11 @@ export default function AdminKanji() {
                     ))
                   )}
                 </select>
-              </label>
+              </fieldset>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="form-control block">
+              <fieldset className="fieldset p-0">
                 <FieldLabel
                   label="Huruf Kanji"
                   required
@@ -1175,11 +1184,11 @@ export default function AdminKanji() {
                   value={kChar}
                   onChange={(e) => setKChar(e.target.value)}
                   placeholder="contoh: 山"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese text-lg"
+                  className="input input-sm md:input-md w-full font-japanese text-lg"
                 />
-              </label>
+              </fieldset>
 
-              <label className="form-control block">
+              <fieldset className="fieldset p-0">
                 <FieldLabel
                   label="Arti Indonesia"
                   required
@@ -1191,13 +1200,13 @@ export default function AdminKanji() {
                   value={kMeaning}
                   onChange={(e) => setKMeaning(e.target.value)}
                   placeholder="contoh: Gunung"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-meaning"
+                  className="input input-sm md:input-md w-full font-meaning"
                 />
-              </label>
+              </fieldset>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="form-control block">
+              <fieldset className="fieldset p-0">
                 <FieldLabel
                   label="Onyomi"
                   hint="Opsional"
@@ -1211,11 +1220,11 @@ export default function AdminKanji() {
                   value={kOnyomi}
                   onChange={(e) => setKOnyomi(e.target.value)}
                   placeholder="contoh: サン (san)"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese"
+                  className="input input-sm md:input-md w-full font-japanese"
                 />
-              </label>
+              </fieldset>
 
-              <label className="form-control block">
+              <fieldset className="fieldset p-0">
                 <FieldLabel
                   label="Kunyomi"
                   hint="Opsional"
@@ -1229,27 +1238,27 @@ export default function AdminKanji() {
                   value={kKunyomi}
                   onChange={(e) => setKKunyomi(e.target.value)}
                   placeholder="contoh: やま (yama)"
-                  className="input input-bordered input-sm md:input-md bg-bg border-line w-full font-japanese"
+                  className="input input-sm md:input-md w-full font-japanese"
                 />
-              </label>
+              </fieldset>
             </div>
           </div>
         )}
 
         {kanjiStep === 1 && (
           <div className="space-y-4">
-            <div className="bg-bg/50 border border-line rounded-2xl p-4 space-y-3">
+            <div className="bg-base-200/60 border border-base-300 rounded-box p-4 space-y-3">
               <FieldLabel
                 label="Gambar Ilustrasi Kanji"
                 hint="Opsional"
                 changed={Boolean(originalKanji && kImage !== (originalKanji.image ?? ''))}
               />
               <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                <div className="w-24 h-24 rounded-2xl border border-dashed border-line bg-panel flex items-center justify-center overflow-hidden shrink-0">
+                <div className="w-24 h-24 rounded-box border border-dashed border-base-300 bg-base-100 flex items-center justify-center overflow-hidden shrink-0">
                   {kImage ? (
                     <img src={kImage} alt="Preview Ilustrasi" className="w-full h-full object-cover" />
                   ) : (
-                    <span className="text-[11px] text-muted text-center px-2">Belum ada gambar</span>
+                    <span className="text-[11px] text-base-content/60 text-center px-2">Belum ada gambar</span>
                   )}
                 </div>
                 <div className="flex-1 space-y-2 w-full">
@@ -1258,10 +1267,10 @@ export default function AdminKanji() {
                     accept="image/webp,image/png,image/jpeg,image/svg+xml"
                     onChange={handleImageUpload}
                     disabled={uploadingImg}
-                    className="file-input file-input-bordered file-input-xs sm:file-input-sm w-full bg-bg border-line"
+                    className="file-input file-input-xs sm:file-input-sm w-full"
                   />
-                  <p className="text-[11px] text-muted m-0">Format: WebP, PNG, JPG, atau SVG.</p>
-                  {uploadingImg && <div className="text-xs text-accent font-medium">Mengunggah gambar...</div>}
+                  <p className="text-[11px] text-base-content/60 m-0">Format: WebP, PNG, JPG, atau SVG.</p>
+                  {uploadingImg && <div className="text-xs text-primary font-medium">Mengunggah gambar...</div>}
                   {kImage && (
                     <button
                       type="button"
@@ -1275,7 +1284,7 @@ export default function AdminKanji() {
               </div>
             </div>
 
-            <label className="form-control w-full block">
+            <fieldset className="fieldset p-0 w-full">
               <FieldLabel
                 label="Catatan Ingatan / Mnemonic"
                 hint="Opsional"
@@ -1286,9 +1295,9 @@ export default function AdminKanji() {
                 value={kMnemonic}
                 onChange={(e) => setKMnemonic(e.target.value)}
                 placeholder="contoh: Bentuk tiga puncak gunung yang menjulang"
-                className="textarea textarea-bordered textarea-sm md:textarea-md bg-bg border-line w-full"
+                className="textarea textarea-sm md:textarea-md w-full"
               />
-            </label>
+            </fieldset>
           </div>
         )}
 
@@ -1308,7 +1317,7 @@ export default function AdminKanji() {
                 <button
                   type="button"
                   onClick={addExampleRow}
-                  className="btn btn-xs bg-pill hover:bg-pill-on border border-line text-ink rounded-lg"
+                  className="btn btn-xs btn-outline border-base-300"
                 >
                   + Tambah Contoh
                 </button>
@@ -1316,27 +1325,27 @@ export default function AdminKanji() {
 
               <div className="space-y-2">
                 {kExamples.map((ex, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-bg/50 border border-line rounded-xl p-2">
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-base-200/60 border border-base-300 rounded-box p-2">
                     <input
                       type="text"
                       value={ex.word}
                       onChange={(e) => updateExampleRow(idx, 'word', e.target.value)}
                       placeholder="Kata (富士山)"
-                      className="col-span-4 input input-bordered input-xs sm:input-sm bg-panel border-line font-japanese"
+                      className="col-span-4 input input-xs sm:input-sm font-japanese"
                     />
                     <input
                       type="text"
                       value={ex.reading}
                       onChange={(e) => updateExampleRow(idx, 'reading', e.target.value)}
                       placeholder="Bacaan (ふじさん)"
-                      className="col-span-4 input input-bordered input-xs sm:input-sm bg-panel border-line font-japanese"
+                      className="col-span-4 input input-xs sm:input-sm font-japanese"
                     />
                     <input
                       type="text"
                       value={ex.meaning}
                       onChange={(e) => updateExampleRow(idx, 'meaning', e.target.value)}
                       placeholder="Arti (Gunung Fuji)"
-                      className="col-span-3 input input-bordered input-xs sm:input-sm bg-panel border-line font-meaning"
+                      className="col-span-3 input input-xs sm:input-sm font-meaning"
                     />
                     <button
                       type="button"
@@ -1353,46 +1362,46 @@ export default function AdminKanji() {
             </div>
 
             {/* Live Preview Kartu Kanji */}
-            <div className="bg-bg/60 border border-line rounded-2xl p-4 space-y-2.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+            <div className="bg-base-200/60 border border-base-300 rounded-box p-4 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-base-content/60">
                 Pratinjau Kartu Siswa
               </div>
-              <div className="bg-panel border border-line rounded-xl p-4 space-y-2.5">
+              <div className="bg-base-100 border border-base-300 rounded-xl p-4 space-y-2.5">
                 <div className="flex items-center gap-4">
                   {kImage && (
                     <img
                       src={kImage}
                       alt={kChar}
-                      className="w-16 h-16 rounded-xl object-cover border border-line shrink-0"
+                      className="w-16 h-16 rounded-xl object-cover border border-base-300 shrink-0"
                     />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="text-3xl font-medium font-japanese text-ink leading-none">
+                    <div className="text-3xl font-medium font-japanese text-base-content leading-none">
                       {kChar.trim() || '漢'}
                     </div>
-                    <div className="text-sm font-bold font-meaning text-ink mt-1">
+                    <div className="text-sm font-bold font-meaning text-base-content mt-1">
                       {kMeaning.trim() || 'Arti Kanji'}
                     </div>
-                    <div className="text-xs text-muted mt-0.5 font-japanese">
+                    <div className="text-xs text-base-content/60 mt-0.5 font-japanese">
                       On: {kOnyomi.trim() || '-'} · Kun: {kKunyomi.trim() || '-'}
                     </div>
                   </div>
                 </div>
 
                 {kMnemonic.trim() && (
-                  <div className="text-xs text-muted bg-pill/40 rounded-lg px-2.5 py-1.5">
+                  <div className="text-xs text-base-content/60 bg-base-200/40 rounded-lg px-2.5 py-1.5">
                     {kMnemonic}
                   </div>
                 )}
 
                 {validPreviewExamples.length > 0 && (
-                  <div className="pt-2 border-t border-line/60 space-y-1">
+                  <div className="pt-2 border-t border-base-300/60 space-y-1">
                     {validPreviewExamples.map((ex, idx) => (
                       <div key={idx} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-japanese text-ink">
-                          <strong>{ex.word}</strong> {ex.reading && <span className="text-muted">({ex.reading})</span>}
+                        <span className="font-japanese text-base-content">
+                          <strong>{ex.word}</strong> {ex.reading && <span className="text-base-content/60">({ex.reading})</span>}
                         </span>
-                        <span className="font-meaning text-muted truncate">{ex.meaning}</span>
+                        <span className="font-meaning text-base-content/60 truncate">{ex.meaning}</span>
                       </div>
                     ))}
                   </div>
@@ -1421,9 +1430,9 @@ export default function AdminKanji() {
 
       {/* Modal Konfirmasi Hapus */}
       <dialog className={`modal ${confirmDelete ? 'modal-open' : ''}`}>
-        <div className="modal-box bg-panel border border-line">
+        <div className="modal-box bg-base-100 border border-base-300">
           <h3 className="text-lg font-bold">{confirmDelete?.title}</h3>
-          <p className="py-4 text-sm text-muted">{confirmDelete?.message}</p>
+          <p className="py-4 text-sm text-base-content/60">{confirmDelete?.message}</p>
           <div className="modal-action">
             <button type="button" className="btn" onClick={() => setConfirmDelete(null)}>
               Tutup
@@ -1443,6 +1452,16 @@ export default function AdminKanji() {
           </div>
         </div>
       </dialog>
+
+      <ImageCropModal
+        file={pendingKanjiImage}
+        title="Potong Ilustrasi Kanji"
+        cropShape="rect"
+        outputSize={512}
+        allowPassthrough
+        onCancel={() => setPendingKanjiImage(null)}
+        onConfirm={(res) => handleConfirmKanjiImage(res.file)}
+      />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { useNowTick } from '../../hooks/useNowTick'
 import { SlidingTabs } from '../../components/Segmented'
 import { type VocabWord } from '../../data/vocab'
 import { isGuestChapterUnlocked } from '../../lib/learningPreferences'
@@ -15,16 +16,23 @@ import { getNextDueInfo } from '../../lib/fsrsReminder'
 import { advanceFlashcardQueue, buildDueFlashcardQueue, countLearnedDueItems } from '../../lib/fsrsQueue'
 import { bumpRating, bumpScorePair, createEmptyRatings, type SessionDetails } from '../../lib/sessionDetails'
 import { getMasteryLabel, sortDeckBySRS, type ReviewRating } from '../../lib/srs'
+import { setQuizLeaveGuard } from '../../lib/quizNavigationGuard'
+import { pickQuizSticker } from '../../lib/stickers'
+import { useStickerStore } from '../../store/useStickerStore'
 import { FsrsRatingBar } from '../../components/FsrsRatingBar'
 import { FlashcardSessionComplete } from '../../components/FlashcardSessionComplete'
+import { SessionXpBadge } from '../../components/SessionXpBadge'
 import { KanjiCorrectOverlay } from '../../components/kanji/KanjiCorrectOverlay'
 import {
   fireQuizConfetti,
   playCorrectSound,
   playQuizWinSound,
   playWrongSound,
+  speakJapanese,
   triggerHaptic,
 } from '../../lib/quizFeedback'
+import { ArrowLeft, Volume2 } from 'lucide-react'
+import { ConfirmModal } from '../../components/ui/Primitives'
 import {
   VOCAB_DIRECTION_LABELS,
   generateQuizOptions,
@@ -70,7 +78,8 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   const [isQuizComplete, setIsQuizComplete] = useState(false)
   const [quizMistakes, setQuizMistakes] = useState<VocabWord[]>([])
   const [usageModalOpen, setUsageModalOpen] = useState(false)
-  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'flashcard-due' | 'back' | null>(null)
+  const [pendingNavTarget, setPendingNavTarget] = useState<string | null>(null)
+  const [confirmExitAction, setConfirmExitAction] = useState<'flashcard' | 'flashcard-due' | 'back' | 'navigate' | null>(null)
   const [sessionCorrect, setSessionCorrect] = useState(0)
   const [sessionIncorrect, setSessionIncorrect] = useState(0)
   const [cardAnimTick, setCardAnimTick] = useState(0)
@@ -154,6 +163,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   const { showRomajiFront, getWordStat } = useVocabStore()
   const vocabStats = useVocabStore((s) => s.stats)
+  const stickerRules = useStickerStore((s) => s.rules)
 
   const initFlashcardQueue = useCallback((freePractice: boolean, onlyLearnedDue: boolean = false) => {
     if (!chapterData) return
@@ -217,9 +227,10 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   const currentWord: VocabWord | undefined = words[currentIndex]
   const totalCards = words.length
   const currentStat = currentWord ? getWordStat(currentWord.id) : undefined
+  const nowTick = useNowTick(isQuizComplete || isFlashcardComplete, 15_000)
   const nextDueInfo = useMemo(
-    () => (chapterData ? getNextDueInfo(chapterData.words, vocabStats) : null),
-    [chapterData, vocabStats],
+    () => (chapterData ? getNextDueInfo(chapterData.words, vocabStats, nowTick) : null),
+    [chapterData, vocabStats, nowTick],
   )
   const dueLearnedCount = useMemo(
     () => (chapterData ? countLearnedDueItems(chapterData.words, vocabStats) : 0),
@@ -252,6 +263,16 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
   // Session accuracy
   const totalReviewed = sessionCorrect + sessionIncorrect
   const accuracy = totalReviewed > 0 ? Math.round((sessionCorrect / totalReviewed) * 100) : 0
+  const [failedStickerUrl, setFailedStickerUrl] = useState<string | null>(null)
+  const rawQuizStickerUrl = useMemo(() => {
+    if (!isQuizComplete || practiceMode !== 'quiz') return null
+    return pickQuizSticker(stickerRules, {
+      correct: sessionCorrect,
+      wrong: sessionIncorrect,
+      accuracy,
+    })
+  }, [isQuizComplete, practiceMode, stickerRules, sessionCorrect, sessionIncorrect, accuracy])
+  const quizStickerUrl = rawQuizStickerUrl && rawQuizStickerUrl !== failedStickerUrl ? rawQuizStickerUrl : null
   const quizInProgress = practiceMode === 'quiz' && !isQuizComplete && totalReviewed > 0
 
   const handleNext = useCallback(() => {
@@ -333,15 +354,33 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   const handleConfirmExit = () => {
     const action = confirmExitAction
+    const target = pendingNavTarget
     setConfirmExitAction(null)
+    setPendingNavTarget(null)
     if (action === 'flashcard') {
       applyModeChange('flashcard')
     } else if (action === 'flashcard-due') {
       applyModeChange('flashcard', true)
     } else if (action === 'back') {
       navigate(backUrl)
+    } else if (action === 'navigate' && target) {
+      navigate(target)
     }
   }
+
+  useEffect(() => {
+    if (!quizInProgress) {
+      setQuizLeaveGuard(null)
+      return
+    }
+    setQuizLeaveGuard((targetTo) => {
+      clearAutoAdvance()
+      setPendingNavTarget(targetTo)
+      setConfirmExitAction('navigate')
+      return true
+    })
+    return () => setQuizLeaveGuard(null)
+  }, [quizInProgress, clearAutoAdvance])
 
   const handleRestartQuiz = (onlyMistakes: boolean) => {
     if (!chapterData) return
@@ -526,13 +565,13 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   if (!chapterData || chapterData.words.length === 0) {
     return (
-      <div className="w-full max-w-md mx-auto text-center py-16 space-y-4">
-        <h2 className="text-xl font-bold text-ink">Bab Tidak Ditemukan</h2>
-        <p className="text-sm text-muted">Data kosakata untuk level {validLevel.toUpperCase()} Bab {chapterNum} belum tersedia.</p>
+      <div className="w-full max-w-md mx-auto text-center py-12 space-y-3">
+        <h2 className="text-lg font-bold text-base-content m-0">Bab Tidak Ditemukan</h2>
+        <p className="text-xs text-base-content/65 m-0">Data kosakata untuk level {validLevel.toUpperCase()} Bab {chapterNum} belum tersedia.</p>
         <button
           type="button"
           onClick={() => navigate(backUrl)}
-          className="btn btn-outline border-line text-ink"
+          className="btn btn-outline border-base-300 btn-sm"
         >
           Kembali ke Daftar Bab
         </button>
@@ -542,68 +581,66 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
 
   if (!authLoading && !user && !isGuestChapterUnlocked(vocabChapters, validLevel, chapterNum)) {
     return (
-      <div className="w-full max-w-md mx-auto bg-panel border border-line rounded-2xl p-6 text-center my-10 space-y-4 shadow-sm">
-        <div className="text-3xl">🔒</div>
-        <h2 className="text-lg sm:text-xl font-bold text-ink m-0">Bab Terkunci di Mode Tamu</h2>
-        <p className="text-xs sm:text-sm text-muted m-0 leading-relaxed">
-          Mode Tamu hanya membuka Bab 1 tiap level Kosakata. Masuk dengan akun Google untuk membuka{' '}
-          <strong className="text-ink">{chapterData.title}</strong> dan menyimpan progres belajarmu.
-        </p>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
-          {onLogin && (
+      <div className="w-full max-w-md mx-auto card bg-base-100 border border-base-300 my-10">
+        <div className="card-body p-5 text-center gap-3">
+          <div className="text-3xl">🔒</div>
+          <h2 className="text-lg font-bold text-base-content m-0">Bab Terkunci di Mode Tamu</h2>
+          <p className="text-xs sm:text-sm text-base-content/65 m-0 leading-relaxed">
+            Mode Tamu hanya membuka Bab 1 tiap level Kosakata. Masuk dengan akun Google untuk membuka{' '}
+            <strong className="text-base-content">{chapterData.title}</strong> dan menyimpan progres belajarmu.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-1">
+            {onLogin && (
+              <button
+                type="button"
+                onClick={onLogin}
+                className="btn btn-primary btn-sm w-full sm:w-auto"
+              >
+                Masuk dengan Google
+              </button>
+            )}
             <button
               type="button"
-              onClick={onLogin}
-              className="btn btn-sm sm:btn-md w-full sm:w-auto bg-accent hover:opacity-90 text-white border-0 rounded-xl font-bold px-5 cursor-pointer"
+              onClick={() => navigate(backUrl)}
+              className="btn btn-outline border-base-300 btn-sm w-full sm:w-auto"
             >
-              Masuk dengan Google
+              Kembali ke Daftar Bab
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => navigate(backUrl)}
-            className="btn btn-sm sm:btn-md w-full sm:w-auto btn-ghost border border-line text-ink rounded-xl px-4 cursor-pointer"
-          >
-            Kembali ke Daftar Bab
-          </button>
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="w-full space-y-6">
+    <div className="w-full max-w-2xl mx-auto space-y-3">
       <KanjiCorrectOverlay triggerKey={correctPulseKey} />
-      {/* Top Bar: Navigation & Chapter Info */}
-      <div className="flex items-center justify-between gap-2 sm:gap-4 border-b border-line pb-3 sm:pb-4">
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
+      {/* Compact Top Bar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <Link
             to={backUrl}
             onClick={handleBackClick}
-            className="btn btn-sm sm:btn-md bg-panel border border-line text-ink hover:bg-pill rounded-lg sm:rounded-xl px-2 sm:px-4 font-semibold text-xs sm:text-base flex items-center gap-1.5 sm:gap-2 shrink-0 shadow-xs"
+            className="btn btn-outline border-base-300 btn-square btn-sm shrink-0 no-underline"
+            aria-label="Kembali ke Daftar Bab"
           >
-            <svg className="w-4 h-4 sm:w-5 sm:h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="15 18 9 12 15 6" />
-            </svg>
-            <span className="hidden sm:inline">Daftar Bab</span>
+            <ArrowLeft className="w-4 h-4" />
           </Link>
           <div className="min-w-0">
-            <h1 className="text-sm sm:text-xl md:text-[26px] font-bold text-ink leading-tight truncate">
+            <h1 className="text-sm sm:text-base font-bold text-base-content leading-tight truncate m-0">
               {chapterData.title}
             </h1>
+            <p className="text-[10px] uppercase font-mono text-base-content/60 m-0">
+              {validLevel} · Bab {chapterNum}
+            </p>
           </div>
         </div>
 
-        {/* Mode Switcher: Flashcard (Review) vs Pilihan Ganda (Kuis) */}
         <SlidingTabs
           ariaLabel="Mode Latihan Kosakata"
           value={practiceMode}
           onChange={handleModeChange}
-          className="inline-flex bg-pill p-0.5 sm:p-1 rounded-lg sm:rounded-xl border border-line shrink-0"
-          indicatorClassName="bg-accent rounded-md sm:rounded-lg shadow-xs"
-          buttonClassName="px-2.5 py-1 sm:px-4 sm:py-1.5 rounded-md sm:rounded-lg font-semibold text-[11px] sm:text-sm"
-          activeButtonClassName="text-white"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          size="sm"
           options={[
             { value: 'flashcard', label: 'Flashcard' },
             { value: 'quiz', label: 'Quiz' },
@@ -617,6 +654,7 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
           sessionCorrect={sessionCorrect}
           sessionIncorrect={sessionIncorrect}
           nextDue={nextDueInfo}
+          xpModule="vocab"
           backTo={`/vocab?level=${validLevel}`}
           onStartFreePractice={() => initFlashcardQueue(true)}
           onStartQuiz={() => applyModeChange('quiz')}
@@ -624,124 +662,140 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
       ) : practiceMode === 'quiz' && isQuizComplete ? (
         /* Layar Selesai Kuis */
         <motion.div
-          initial={{ opacity: 0, y: 16, scale: 0.98 }}
+          initial={{ opacity: 0, y: 12, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-          className="bg-panel border border-line rounded-2xl p-3.5 sm:p-5 space-y-4 shadow-sm"
+          className="card bg-base-100 border border-base-300"
         >
-          <div className="text-center space-y-1">
-            <div className="text-2xl sm:text-3xl">🎉</div>
-            <h2 className="text-lg sm:text-xl font-bold text-ink">Quiz Selesai!</h2>
-            <p className="text-[11px] sm:text-xs text-muted">
-              Anda telah menyelesaikan putaran Quiz untuk {chapterData.title}.
-            </p>
-          </div>
+          <div className="card-body p-5 gap-4 text-center">
+            <div className="space-y-0.5">
+              <h2 className="text-lg font-bold text-base-content m-0">Quiz Selesai!</h2>
+              <p className="text-xs text-base-content/60 m-0">
+                Putaran Quiz selesai untuk {chapterData.title}.
+              </p>
+            </div>
 
-          <div className="stats stats-horizontal shadow w-full grid grid-cols-3 bg-pill/40 border border-line rounded-xl overflow-hidden">
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Benar</div>
-              <div className="stat-value text-success text-lg sm:text-2xl font-black tabular-nums">{sessionCorrect}</div>
-            </div>
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Salah</div>
-              <div className="stat-value text-error text-lg sm:text-2xl font-black tabular-nums">{sessionIncorrect}</div>
-            </div>
-            <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-              <div className="stat-title text-muted text-[10px] sm:text-[11px]">Akurasi</div>
-              <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">{accuracy}%</div>
-            </div>
-          </div>
+            {quizStickerUrl && (
+              <motion.div
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                className="flex justify-center"
+              >
+                <img
+                  src={quizStickerUrl}
+                  alt="Stiker hasil Quiz"
+                  onError={() => setFailedStickerUrl(quizStickerUrl)}
+                  className="w-20 h-20 rounded-box object-contain"
+                />
+              </motion.div>
+            )}
 
-          {nextDueInfo && (
-            <div className="flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">
-              <span>
-                Review berikutnya dijadwalkan dalam <strong className="text-accent">{nextDueInfo.label}</strong>
-              </span>
-            </div>
-          )}
-
-          {quizMistakes.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-xs sm:text-sm font-bold text-ink">
-                Kosakata yang Masih Salah ({quizMistakes.length})
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                {quizMistakes.map((word) => (
-                  <div
-                    key={word.id}
-                    className="bg-pill/40 border border-error/30 rounded-xl p-2.5 flex flex-col justify-between gap-0.5"
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-base font-bold text-ink font-japanese">
-                        {word.kanji || word.kana}
-                      </span>
-                      <span className="text-[11px] text-muted font-japanese">{word.kana}</span>
-                    </div>
-                    <div className="text-xs font-semibold text-accent font-meaning">{word.meaning}</div>
-                  </div>
-                ))}
+            <div className="stats stats-horizontal bg-base-200 border border-base-300 w-full">
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Benar</div>
+                <div className="stat-value text-success text-lg font-mono tabular-nums">{sessionCorrect}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Salah</div>
+                <div className="stat-value text-error text-lg font-mono tabular-nums">{sessionIncorrect}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Akurasi</div>
+                <div className="stat-value text-primary text-lg font-mono tabular-nums">{accuracy}%</div>
               </div>
             </div>
-          )}
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            {quizMistakes.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleStudyMistakesInFlashcard}
-                  className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-4 font-bold cursor-pointer"
-                >
-                  Hafalkan yang Salah di Flashcard ({quizMistakes.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleRestartQuiz(true)}
-                  className="btn btn-sm btn-outline border-line text-ink hover:bg-pill rounded-xl px-4 font-semibold cursor-pointer"
-                >
-                  Ulangi yang Salah di Quiz ({quizMistakes.length})
-                </button>
-              </>
+            <SessionXpBadge module="vocab" totalCards={totalReviewed} correctCards={sessionCorrect} />
+
+            {nextDueInfo && (
+              <div className="alert alert-info alert-soft py-2 px-3 text-xs flex justify-center text-center">
+                <span>
+                  Review berikutnya dalam <strong className="font-mono">{nextDueInfo.label}</strong>
+                </span>
+              </div>
             )}
-            <button
-              type="button"
-              onClick={() => handleRestartQuiz(false)}
-              className="btn btn-sm btn-outline border-line text-ink hover:bg-pill rounded-xl px-4 font-semibold cursor-pointer"
-            >
-              Ulangi Semua Soal
-            </button>
-            <Link
-              to={backUrl}
-              className="btn btn-sm btn-ghost border border-line text-muted hover:text-ink rounded-xl px-4 font-semibold"
-            >
-              Daftar Bab
-            </Link>
+
+            {quizMistakes.length > 0 && (
+              <div className="space-y-2 text-left border-t border-base-300 pt-3">
+                <h3 className="text-xs font-semibold text-base-content m-0">
+                  Kosakata yang Masih Salah ({quizMistakes.length})
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                  {quizMistakes.map((word) => (
+                    <div
+                      key={word.id}
+                      className="rounded-lg bg-error/10 border border-error/25 p-2.5 flex flex-col gap-0.5"
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-bold text-base-content font-jp">
+                          {word.kanji || word.kana}
+                        </span>
+                        <span className="text-[11px] text-base-content/60 font-jp">{word.kana}</span>
+                      </div>
+                      <div className="text-xs font-semibold text-error">{word.meaning}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {quizMistakes.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleStudyMistakesInFlashcard}
+                    className="btn btn-primary btn-sm"
+                  >
+                    Hafalkan di Flashcard ({quizMistakes.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRestartQuiz(true)}
+                    className="btn btn-outline border-base-300 btn-sm"
+                  >
+                    Ulangi yang Salah ({quizMistakes.length})
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => handleRestartQuiz(false)}
+                className="btn btn-outline border-base-300 btn-sm"
+              >
+                Ulangi Semua
+              </button>
+              <Link
+                to={backUrl}
+                className="btn btn-ghost btn-sm no-underline"
+              >
+                Daftar Bab
+              </Link>
+            </div>
           </div>
         </motion.div>
       ) : (
         <>
           {/* Soft Nudge Banner saat ada kosakata bab yang sudah jatuh tempo FSRS */}
           {practiceMode === 'quiz' && !isMistakeDrill && dueLearnedCount > 0 && !dismissedDueNudge && (
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-accent/10 border border-accent/25 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-ink">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-accent shrink-0">⏱</span>
-                <span>
-                  Ada <strong className="text-accent">{dueLearnedCount} kosakata</strong> di bab ini yang sudah jatuh tempo review FSRS.
-                </span>
-              </div>
+            <div role="alert" className="alert alert-info alert-soft py-2 px-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span>
+                Ada <strong>{dueLearnedCount} kosakata</strong> jatuh tempo review FSRS di bab ini.
+              </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={handleDueNudgeReview}
-                  className="px-3 py-1 rounded-lg bg-accent hover:opacity-90 text-white font-semibold text-xs cursor-pointer transition-opacity"
+                  className="btn btn-primary btn-xs"
                 >
-                  Review di Flashcard
+                  Review Flashcard
                 </button>
                 <button
                   type="button"
                   onClick={() => setDismissedDueNudge(true)}
                   aria-label="Tutup pengingat review"
-                  className="p-1 rounded-lg text-muted hover:text-ink hover:bg-pill cursor-pointer transition-colors"
+                  className="btn btn-ghost btn-xs btn-square"
                 >
                   ✕
                 </button>
@@ -749,451 +803,447 @@ export default function VocabPractice({ onLogin }: { onLogin?: () => void }) {
             </div>
           )}
 
-          {/* Stats Bar (Only shown in Quiz mode) */}
-          {practiceMode === 'quiz' && (
-            <div className="grid grid-cols-3 gap-1.5 sm:gap-4">
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Akurasi</div>
-                <div className="text-base sm:text-2xl font-black text-ink tabular-nums">
+          {/* Progress Strip */}
+          {practiceMode === 'quiz' ? (
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-box bg-base-100 border border-base-300 py-2 px-2">
+                <div className="text-[10px] text-base-content/60">Akurasi</div>
+                <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-base-content">
                   {accuracy}%
                 </div>
               </div>
-
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Nomor Kartu</div>
-                <div className="text-base sm:text-2xl font-black text-ink tabular-nums">
-                  {currentIndex + 1} <span className="text-xs sm:text-sm font-normal text-muted">/ {totalCards}</span>
+              <div className="rounded-box bg-base-100 border border-base-300 py-2 px-2">
+                <div className="text-[10px] text-base-content/60">Soal</div>
+                <div className="text-sm sm:text-base font-bold font-mono tabular-nums text-base-content">
+                  {currentIndex + 1}<span className="text-xs font-normal text-base-content/55">/{totalCards}</span>
                 </div>
               </div>
-
-              <div className="bg-panel border border-line rounded-xl p-2 sm:p-3 text-center">
-                <div className="text-[11px] sm:text-xs font-semibold text-muted">Tingkat Hafalan</div>
-                <div className="text-sm sm:text-2xl font-black text-accent leading-tight">
+              <div className="rounded-box bg-base-100 border border-base-300 py-2 px-2">
+                <div className="text-[10px] text-base-content/60">Status</div>
+                <div className="text-xs sm:text-sm font-bold text-primary leading-tight">
                   {getMasteryLabel(currentStat?.box)}
                 </div>
               </div>
             </div>
-          )}
+          ) : practiceMode !== 'flashcard' ? (
+            <div className="flex items-center justify-between text-[11px] text-base-content/60 px-0.5">
+              <span>Sisa <strong className="font-mono text-base-content">{totalCards}</strong> kartu</span>
+              <span>{getMasteryLabel(currentStat?.box)}</span>
+            </div>
+          ) : null}
 
-      {/* Flashcard / Quiz Card Container */}
-      <div className="overflow-hidden">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={`${currentWord?.id ?? 'none'}-${currentIndex}-${cardAnimTick}`}
-            initial={{ opacity: 0, x: 28, scale: 0.98 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: -28, scale: 0.98 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
-            role={practiceMode === 'flashcard' ? 'button' : undefined}
-            tabIndex={practiceMode === 'flashcard' ? 0 : undefined}
-            onClick={() => {
-              if (practiceMode === 'flashcard') setIsFlipped(!isFlipped)
-            }}
-            onKeyDown={(e) => {
-              if (practiceMode === 'flashcard' && (e.key === ' ' || e.key === 'Enter')) {
-                e.preventDefault()
-                setIsFlipped(!isFlipped)
-              }
-            }}
-            className={`relative w-full bg-panel border-2 border-line rounded-3xl flex flex-col justify-between text-center shadow-sm select-none transition-colors overflow-hidden ${
-              practiceMode === 'flashcard'
-                ? 'h-[320px] sm:h-[380px] md:h-[440px] p-4 sm:p-8 hover:border-accent/40 cursor-pointer'
-                : 'h-[260px] sm:h-[310px] md:h-[350px] p-4 sm:p-8'
-            }`}
-          >
-        {/* Top Bar */}
-        <div className="w-full min-h-7 shrink-0 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-2 text-xs text-muted">
-          <div className="sm:justify-self-start min-w-0 max-w-full flex flex-wrap items-center gap-1.5">
-            <span className="badge badge-soft badge-primary badge-sm font-semibold whitespace-nowrap truncate max-w-full">
-              {currentWord?.type || 'Kosakata'}
-            </span>
-            {practiceMode === 'flashcard' && isFreePractice && (
-              <span className="badge badge-soft badge-accent badge-sm font-semibold whitespace-nowrap">
-                Latihan Bebas
-              </span>
-            )}
-            {practiceMode === 'flashcard' && isMistakeFlashcard && (
-              <span className="badge badge-soft badge-warning badge-sm font-semibold whitespace-nowrap">
-                Hafalkan yang Salah
-              </span>
-            )}
-            {practiceMode === 'quiz' && isMistakeDrill && (
-              <span className="badge badge-soft badge-warning badge-sm font-semibold whitespace-nowrap">
-                Latihan Perbaikan
-              </span>
-            )}
-          </div>
+          {practiceMode === 'flashcard' ? (
+            <div className="min-h-[calc(100dvh-180px)] flex flex-col justify-center gap-3 pb-2">
+              <div className="flex items-center justify-between text-[11px] text-base-content/60 px-0.5">
+                <span>Sisa <strong className="font-mono text-base-content">{totalCards}</strong> kartu</span>
+                <span>{getMasteryLabel(currentStat?.box)}</span>
+              </div>
+              {/* Flashcard 3D */}
+              <div className="flip-3d-scene w-full">
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={`${currentWord?.id ?? 'none'}-${currentIndex}-${cardAnimTick}`}
+                    initial={{ opacity: 0, x: 24, scale: 0.98 }}
+                    animate={{ opacity: 1, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, x: -24, scale: 0.98 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setIsFlipped(!isFlipped)}
+                    onKeyDown={(e) => {
+                      if (e.key === ' ' || e.key === 'Enter') {
+                        e.preventDefault()
+                        setIsFlipped(!isFlipped)
+                      }
+                    }}
+                    className={`relative w-full h-[360px] sm:h-[400px] card bg-base-100 border select-none transition-colors cursor-pointer overflow-hidden ${
+                      isFlipped ? 'border-primary/50' : 'border-base-300 hover:border-primary/40'
+                    }`}
+                  >
+                    <div className="card-body p-4 sm:p-6 justify-between text-center h-full">
+                      {/* Top Bar */}
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-base-content/60 shrink-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="badge badge-soft badge-primary badge-xs font-semibold truncate">
+                            {currentWord?.type || 'Kosakata'}
+                          </span>
+                          {isFreePractice && (
+                            <span className="badge badge-soft badge-accent badge-xs font-semibold">Bebas</span>
+                          )}
+                          {isMistakeFlashcard && (
+                            <span className="badge badge-soft badge-warning badge-xs font-semibold">Perbaikan</span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {currentWord && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                speakJapanese(currentWord.kanji || currentWord.kana, 0)
+                              }}
+                              aria-label="Dengarkan pelafalan Jepang"
+                              className="btn btn-ghost btn-xs btn-square"
+                            >
+                              <Volume2 className="w-4 h-4 text-primary" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setUsageModalOpen(true)
+                            }}
+                            className="btn btn-ghost btn-xs px-2"
+                          >
+                            Contoh
+                          </button>
+                        </div>
+                      </div>
 
-          <div className="sm:justify-self-center whitespace-nowrap">
-            {practiceMode === 'flashcard' && (
-              <span className="text-xs sm:text-sm font-semibold text-muted tabular-nums">
-                Sisa <strong className="text-ink font-bold">{totalCards}</strong> kartu
-              </span>
-            )}
-          </div>
+                      {/* 3D Content */}
+                      <div className="flip-3d-scene w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden">
+                        <div
+                          className={`grid [grid-template-areas:'stack'] place-items-center w-full h-full transition-transform duration-500 flip-3d-inner ${
+                            isFlipped ? 'is-flipped' : ''
+                          }`}
+                        >
+                          {/* Front */}
+                          <div
+                            aria-hidden={isFlipped}
+                            className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center space-y-2 px-2 ${
+                              isFlipped ? 'flip-3d-face-hidden' : ''
+                            }`}
+                          >
+                            {currentWord?.kanji ? (
+                              <>
+                                <div className={`${getVocabPrimarySize(currentWord.kanji)} font-jp font-bold text-base-content leading-tight break-words`}>
+                                  {currentWord.kanji}
+                                </div>
+                                <div className={`${getVocabSubSize(currentWord.kana)} font-medium text-primary font-jp`}>
+                                  {currentWord.kana}
+                                </div>
+                              </>
+                            ) : (
+                              <div className={`${getVocabPrimarySize(currentWord?.kana)} font-jp font-bold text-base-content leading-tight break-words`}>
+                                {currentWord?.kana}
+                              </div>
+                            )}
+                            {showRomajiFront && currentWord?.romaji && (
+                              <div className="text-xs sm:text-sm font-mono text-base-content/60">
+                                {currentWord.romaji}
+                              </div>
+                            )}
+                          </div>
 
-          <div className="sm:justify-self-end min-w-0">
-            {practiceMode === 'flashcard' ? (
-              <span className="flex items-center gap-1 font-medium text-muted whitespace-nowrap">
-                <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
-                </svg>
-                <span className="hidden sm:inline truncate">{isFlipped ? 'Arti Kosakata' : 'Klik untuk membalik'}</span>
-                <span className="sm:hidden">{isFlipped ? 'Arti' : 'Balik'}</span>
-              </span>
-            ) : (
-              <span className="font-medium text-muted whitespace-nowrap">
-                {VOCAB_DIRECTION_LABELS[quizDirection]}
-              </span>
-            )}
-          </div>
-        </div>
+                          {/* Back */}
+                          <div
+                            aria-hidden={!isFlipped}
+                            className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center space-y-2 px-2 w-full ${
+                              !isFlipped ? 'flip-3d-face-hidden' : ''
+                            }`}
+                          >
+                            <div className={`${getVocabBackPrimarySize(currentWord?.kanji || currentWord?.kana)} font-bold font-jp text-base-content leading-tight`}>
+                              {currentWord?.kanji || currentWord?.kana}
+                            </div>
+                            <div className="text-xs font-mono text-base-content/60">
+                              {currentWord?.kana}{currentWord?.romaji ? ` · ${currentWord.romaji}` : ''}
+                            </div>
+                            <div className="text-base sm:text-lg font-bold text-primary pt-1 border-t border-base-300 w-full max-w-sm">
+                              {currentWord?.meaning}
+                            </div>
+                            {currentWord?.exampleJp && (
+                              <div className="rounded-lg bg-base-200 p-2.5 text-left w-full max-w-sm space-y-0.5">
+                                <p className="font-jp text-xs font-semibold text-base-content m-0">{currentWord.exampleJp}</p>
+                                {currentWord.exampleId && (
+                                  <p className="text-[11px] text-base-content/65 m-0">{currentWord.exampleId}</p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
 
-        {/* 3D Flipping Text Only (Flip stays false in quiz mode) */}
-        <div className="[perspective:1000px] w-full flex-1 min-h-0 flex items-center justify-center overflow-hidden py-2">
-          <div
-            className={`grid [grid-template-areas:'stack'] place-items-center w-full max-h-full transition-transform duration-500 [transform-style:preserve-3d] ${
-              practiceMode === 'flashcard' && isFlipped ? '[transform:rotateY(180deg)]' : ''
-            }`}
-          >
-            {/* Sisi Depan */}
-            <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2">
-              {practiceMode === 'quiz' && quizDirection === 'id_to_jp' ? (
-                <div
-                  className={`${getVocabMeaningSize(currentWord?.meaning)} font-black text-accent font-meaning leading-snug break-words max-w-2xl`}
-                >
-                  {currentWord?.meaning}
-                </div>
-              ) : practiceMode === 'quiz' && quizDirection === 'kanji_to_kana' && currentWord?.kanji ? (
-                <div
-                  className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
-                >
-                  {currentWord.kanji}
-                </div>
-              ) : (
-                <>
-                  {currentWord?.kanji ? (
-                    <>
-                      <div
-                        className={`${getVocabPrimarySize(currentWord.kanji)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
+                      <div className="text-[11px] text-base-content/50 shrink-0">
+                        {isFlipped ? 'Pilih tingkat penguasaan di bawah' : 'Ketuk kartu atau tekan Spasi untuk membalik'}
+                      </div>
+                    </div>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+
+              {/* Flashcard Controls (fixed min-height so card never jumps up when flipped) */}
+              <div className="min-h-[126px] sm:min-h-[134px] flex flex-col justify-start">
+              {currentWord && (
+                isFlipped ? (
+                  isMistakeFlashcard ? (
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-2.5" role="group" aria-label="Evaluasi Latihan Perbaikan">
+                        <button
+                          type="button"
+                          onClick={() => handleRateFlashcard('again')}
+                          className="btn btn-soft btn-error h-auto min-h-[56px] sm:min-h-[60px] py-2.5 flex-col gap-0.5"
+                        >
+                          <span className="text-sm font-bold leading-none">Masih Lupa</span>
+                          <span className="text-xs font-mono opacity-80 leading-none">Tekan 1</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRateFlashcard('good')}
+                          className="btn btn-soft btn-success h-auto min-h-[56px] sm:min-h-[60px] py-2.5 flex-col gap-0.5"
+                        >
+                          <span className="text-sm font-bold leading-none">Sudah Paham</span>
+                          <span className="text-xs font-mono opacity-80 leading-none">Tekan 2</span>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-base-content/55 text-center m-0">
+                        Latihan perbaikan instan — jadwal FSRS tetap aman.
+                      </p>
+                    </div>
+                  ) : (
+                    <FsrsRatingBar
+                      stat={currentStat}
+                      cardKey={`${currentWord.id}-${currentStat?.lastReviewedAt ?? 0}`}
+                      onRate={handleRateFlashcard}
+                    />
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsFlipped(true)}
+                    className="btn btn-primary btn-md w-full"
+                  >
+                    Lihat Jawaban <span className="hidden sm:inline opacity-80 font-normal">(Spasi)</span>
+                  </button>
+                )
+              )}
+              </div>
+            </div>
+          ) : (
+            /* Single-Card Quiz View */
+            <div className="card bg-base-100 border border-base-300">
+              <div className="card-body px-4 py-6 sm:px-6 sm:py-8 gap-6">
+                <div className="flex items-center justify-between text-[11px] text-base-content/60">
+                  <div className="flex items-center gap-1.5">
+                    <span className="badge badge-soft badge-primary badge-xs font-semibold">
+                      {VOCAB_DIRECTION_LABELS[quizDirection]}
+                    </span>
+                    {isMistakeDrill && (
+                      <span className="badge badge-soft badge-warning badge-xs font-semibold">Perbaikan</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {currentWord && (
+                      <button
+                        type="button"
+                        onClick={() => speakJapanese(currentWord.kanji || currentWord.kana, 0)}
+                        className="btn btn-ghost btn-xs btn-square"
+                        aria-label="Dengarkan pelafalan"
                       >
+                        <Volume2 className="w-4 h-4 text-primary" />
+                      </button>
+                    )}
+                    <span className="hidden sm:inline">Tekan 1–4</span>
+                  </div>
+                </div>
+
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={`${currentWord?.id ?? 'none'}-${currentIndex}-${cardAnimTick}`}
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                    className="min-h-[210px] sm:min-h-[240px] flex flex-col items-center justify-center text-center gap-1.5 px-2 py-4 sm:py-6"
+                  >
+                    {quizDirection === 'id_to_jp' ? (
+                      <div className={`${getVocabMeaningSize(currentWord?.meaning)} font-bold text-primary leading-snug break-words max-w-xl`}>
+                        {currentWord?.meaning}
+                      </div>
+                    ) : quizDirection === 'kanji_to_kana' && currentWord?.kanji ? (
+                      <div className={`${getVocabPrimarySize(currentWord.kanji)} font-bold text-base-content font-jp leading-tight`}>
                         {currentWord.kanji}
                       </div>
-                      <div
-                        className={`${getVocabSubSize(currentWord.kana)} font-bold text-accent font-japanese leading-snug break-words max-w-full`}
+                    ) : (
+                      <>
+                        {currentWord?.kanji ? (
+                          <>
+                            <div className={`${getVocabPrimarySize(currentWord.kanji)} font-bold text-base-content font-jp leading-tight`}>
+                              {currentWord.kanji}
+                            </div>
+                            <div className={`${getVocabSubSize(currentWord.kana)} font-medium text-primary font-jp`}>
+                              {currentWord.kana}
+                            </div>
+                          </>
+                        ) : (
+                          <div className={`${getVocabPrimarySize(currentWord?.kana)} font-bold text-base-content font-jp leading-tight`}>
+                            {currentWord?.kana}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
+                  {quizOptions.map((opt, idx) => {
+                    const isAnswered = selectedOptionId !== null
+                    const isSelected = selectedOptionId === opt.id
+                    const isCorrectOption = opt.id === currentWord?.id
+
+                    let btnStyle = 'btn-outline border-base-300 bg-base-200/50 text-base-content hover:border-primary hover:bg-primary/5'
+                    if (isAnswered) {
+                      if (isCorrectOption) {
+                        btnStyle = 'btn-success btn-soft border-success text-success font-bold'
+                      } else if (isSelected) {
+                        btnStyle = 'btn-error btn-soft border-error text-error font-bold'
+                      } else {
+                        btnStyle = 'btn-outline border-base-300/60 text-base-content/45 opacity-60'
+                      }
+                    }
+
+                    return (
+                      <motion.button
+                        key={opt.id}
+                        type="button"
+                        disabled={isAnswered}
+                        whileTap={!isAnswered ? { scale: 0.98 } : undefined}
+                        animate={
+                          isAnswered && isCorrectOption
+                            ? { scale: [1, 1.02, 1] }
+                            : isAnswered && isSelected && !isCorrectOption
+                              ? { x: [0, -6, 6, -4, 4, 0] }
+                              : { scale: 1, x: 0 }
+                        }
+                        transition={{ duration: 0.3 }}
+                        onClick={() => handleSelectOption(opt)}
+                        className={`btn h-auto min-h-[52px] sm:min-h-[56px] py-3 px-4 justify-start gap-3 text-left font-medium cursor-pointer disabled:cursor-default ${btnStyle}`}
                       >
-                        {currentWord.kana}
-                      </div>
-                    </>
-                  ) : (
-                    <div
-                      className={`${getVocabPrimarySize(currentWord?.kana)} font-black text-ink tracking-wide font-japanese leading-tight break-words max-w-full`}
+                        <kbd className="kbd kbd-xs font-mono shrink-0">{idx + 1}</kbd>
+                        {quizDirection === 'id_to_jp' ? (
+                          <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
+                            <span className="font-jp font-bold text-sm sm:text-base leading-snug">
+                              {opt.kanji || opt.kana}
+                            </span>
+                            {opt.kanji && (
+                              <span className="text-[11px] opacity-75 font-jp">({opt.kana})</span>
+                            )}
+                          </div>
+                        ) : quizDirection === 'kanji_to_kana' ? (
+                          <span className="font-jp font-bold text-sm sm:text-base break-words leading-snug">{opt.kana}</span>
+                        ) : (
+                          <span className="text-sm sm:text-base break-words leading-snug">{opt.meaning}</span>
+                        )}
+                      </motion.button>
+                    )
+                  })}
+                </div>
+
+                {selectedOptionId !== null && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={handleNext}
+                      className="btn btn-outline border-base-300 btn-sm"
                     >
-                      {currentWord?.kana}
-                    </div>
-                  )}
-
-                  {showRomajiFront && currentWord?.romaji && (
-                    <div className="text-base sm:text-xl md:text-2xl font-medium text-muted tracking-wide break-words max-w-full">
-                      {currentWord.romaji}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-
-            {/* Sisi Belakang (Arti Kosakata) */}
-            <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center space-y-2.5 sm:space-y-4 w-full max-h-full overflow-y-auto px-2 sm:px-6">
-              <div
-                className={`${getVocabBackPrimarySize(currentWord?.kanji || currentWord?.kana)} font-black text-ink font-japanese leading-tight break-words max-w-full`}
-              >
-                {currentWord?.kanji || currentWord?.kana}
-              </div>
-              <div
-                className={`${getVocabSubSize(`${currentWord?.kana ?? ''}${currentWord?.romaji ? ` • ${currentWord.romaji}` : ''}`)} font-medium text-muted leading-snug break-words max-w-full`}
-              >
-                {currentWord?.kana}
-                {currentWord?.romaji && (
-                  <> • <span className="italic">{currentWord.romaji}</span></>
+                      {currentIndex + 1 >= totalCards ? 'Lihat Hasil' : 'Soal Berikutnya →'}
+                    </button>
+                  </div>
                 )}
               </div>
-
-              <div className="pt-2.5 sm:pt-3 border-t border-line/60 w-full max-w-3xl">
-                <div
-                  className={`${getVocabMeaningSize(currentWord?.meaning)} font-extrabold text-accent font-meaning break-words leading-snug`}
-                >
-                  {currentWord?.meaning}
-                </div>
-              </div>
             </div>
-          </div>
-        </div>
-
-        {/* Bottom Bar */}
-        <div className="w-full h-8 shrink-0 flex items-center justify-start">
-          {practiceMode === 'flashcard' && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                setUsageModalOpen(true)
-              }}
-              className="p-2 sm:px-3 sm:py-1.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink hover:text-accent font-medium text-xs flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
-              title="Lihat Penggunaan Kosakata"
-              aria-label="Lihat Penggunaan Kosakata"
-            >
-              <svg className="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-              </svg>
-              <span className="hidden sm:inline">Penggunaan</span>
-            </button>
           )}
-        </div>
-          </motion.div>
-        </AnimatePresence>
-      </div>
-
-      {/* Control Buttons */}
-      <div className="space-y-3">
-        {practiceMode === 'flashcard' && currentWord && (
-          isFlipped ? (
-            isMistakeFlashcard ? (
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3" role="group" aria-label="Evaluasi Latihan Perbaikan">
-                  <button
-                    type="button"
-                    onClick={() => handleRateFlashcard('again')}
-                    className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl border border-error/40 bg-error/10 hover:bg-error/20 hover:border-error text-error font-semibold cursor-pointer transition-colors"
-                  >
-                    <span className="text-xs sm:text-sm font-bold leading-tight">Masih Lupa (Ulangi)</span>
-                    <span className="text-[10px] sm:text-xs opacity-80 font-medium mt-0.5 leading-tight">Tekan 1</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRateFlashcard('good')}
-                    className="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl border border-success/40 bg-success/10 hover:bg-success/20 hover:border-success text-success font-semibold cursor-pointer transition-colors"
-                  >
-                    <span className="text-xs sm:text-sm font-bold leading-tight">Sudah Paham (Lanjut)</span>
-                    <span className="text-[10px] sm:text-xs opacity-80 font-medium mt-0.5 leading-tight">Tekan 2</span>
-                  </button>
-                </div>
-                <p className="text-[11px] text-muted text-center">
-                  Latihan perbaikan instan — jadwal FSRS tetap menunggu waktu review berikutnya.
-                </p>
-              </div>
-            ) : (
-              <FsrsRatingBar
-                stat={currentStat}
-                cardKey={`${currentWord.id}-${currentStat?.lastReviewedAt ?? 0}`}
-                onRate={handleRateFlashcard}
-              />
-            )
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsFlipped(true)}
-              className="w-full h-12 rounded-xl bg-accent hover:bg-accent/90 text-white font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
-            >
-              <span>Lihat Jawaban (Flip)</span>
-              <span className="text-xs opacity-80 hidden sm:inline">(Spasi)</span>
-            </button>
-          )
-        )}
-
-        {practiceMode === 'quiz' && (
-          <>
-            {/* Multiple Choice Options */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {quizOptions.map((opt, idx) => {
-                const isAnswered = selectedOptionId !== null
-                const isSelected = selectedOptionId === opt.id
-                const isCorrectOption = opt.id === currentWord?.id
-
-                let btnStyle = 'bg-panel border-2 border-line hover:border-accent hover:bg-pill/50 text-ink'
-                if (isAnswered) {
-                  if (isCorrectOption) {
-                    btnStyle = 'bg-success/15 border-2 border-success text-success font-bold'
-                  } else if (isSelected) {
-                    btnStyle = 'bg-error/15 border-2 border-error text-error font-bold'
-                  } else {
-                    btnStyle = 'bg-panel border-2 border-line/50 text-muted opacity-60'
-                  }
-                }
-
-                return (
-                  <motion.button
-                    key={opt.id}
-                    type="button"
-                    disabled={isAnswered}
-                    whileTap={!isAnswered ? { scale: 0.97 } : undefined}
-                    animate={
-                      isAnswered && isCorrectOption
-                        ? { scale: [1, 1.03, 1] }
-                        : isAnswered && isSelected && !isCorrectOption
-                          ? { x: [0, -6, 6, -4, 4, 0] }
-                          : { scale: 1, x: 0 }
-                    }
-                    transition={{ duration: 0.3 }}
-                    onClick={() => handleSelectOption(opt)}
-                    className={`min-h-14 px-4 py-2.5 rounded-2xl text-sm sm:text-base font-semibold flex items-center gap-3 text-left transition-colors cursor-pointer disabled:cursor-default ${btnStyle}`}
-                  >
-                    <span className="w-6 h-6 rounded-lg bg-pill border border-line text-xs font-bold flex items-center justify-center shrink-0 text-ink">
-                      {idx + 1}
-                    </span>
-                    {quizDirection === 'id_to_jp' ? (
-                      <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
-                        <span className="font-japanese font-bold text-base sm:text-lg leading-snug">
-                          {opt.kanji || opt.kana}
-                        </span>
-                        {opt.kanji && (
-                          <span className="text-xs text-muted font-japanese">({opt.kana})</span>
-                        )}
-                      </div>
-                    ) : quizDirection === 'kanji_to_kana' ? (
-                      <span className="font-japanese font-bold break-words leading-snug">{opt.kana}</span>
-                    ) : (
-                      <span className="font-meaning break-words leading-snug">{opt.meaning}</span>
-                    )}
-                  </motion.button>
-                )
-              })}
-            </div>
-
-            {/* Tombol Lanjut Cepat Hanya Muncul Setelah Soal Dijawab */}
-            {selectedOptionId !== null && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={handleNext}
-                  className="h-10 px-5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <span>{currentIndex + 1 >= totalCards ? 'Lihat Hasil' : 'Soal Berikutnya'}</span>
-                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <polyline points="9 18 15 12 9 6" />
-                  </svg>
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
         </>
       )}
 
       {/* Modal Penggunaan Kosakata */}
-      <dialog id="usage_modal" className={`modal ${usageModalOpen ? 'modal-open' : ''}`}>
-        <div className="modal-box bg-panel border border-line text-ink w-[calc(100%-2rem)] max-w-lg p-4 sm:p-6 max-h-[85vh] overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-line pb-2.5 sm:pb-3">
-            <div className="flex items-center gap-2">
-              <svg className="w-4 h-4 sm:w-5 sm:h-5 text-accent shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-              </svg>
-              <h3 className="font-bold text-base sm:text-lg text-ink">Penggunaan Kosakata</h3>
-            </div>
-            <button
-              type="button"
-              className="btn btn-xs sm:btn-sm btn-ghost btn-circle text-muted hover:text-ink cursor-pointer"
-              onClick={() => setUsageModalOpen(false)}
-            >
-              ✕
-            </button>
-          </div>
-
-          <div className="py-3 sm:py-4 space-y-3 sm:space-y-4">
-            <div className="bg-pill/60 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-line flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xl sm:text-2xl font-black text-ink font-japanese break-words">
-                  {currentWord?.kanji || currentWord?.kana}
-                </div>
-                <div className="text-xs sm:text-sm font-medium text-muted break-words">
-                  {currentWord?.kana}
-                  {currentWord?.romaji && (
-                    <> • <span className="italic">{currentWord.romaji}</span></>
-                  )}
-                </div>
-              </div>
-              <span className="badge badge-soft badge-accent badge-xs sm:badge-sm font-semibold shrink-0">
-                {currentWord?.type || 'Kosakata'}
-              </span>
+      {usageModalOpen && (
+        <dialog id="usage_modal" className="modal modal-open modal-bottom sm:modal-middle" open>
+          <div className="modal-box bg-base-100 border border-base-300 text-base-content p-4 sm:p-5 pb-safe sm:pb-5 max-w-lg max-h-[85dvh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-base-300 pb-2.5">
+              <h3 className="font-bold text-sm sm:text-base m-0">Penggunaan Kosakata</h3>
+              <button
+                type="button"
+                className="btn btn-xs btn-ghost btn-square"
+                onClick={() => setUsageModalOpen(false)}
+              >
+                ✕
+              </button>
             </div>
 
-            <div>
-              <div className="text-[11px] sm:text-xs font-bold text-muted uppercase tracking-wider mb-1">
-                Arti Kosakata
-              </div>
-              <div className="text-base sm:text-lg font-bold text-ink font-meaning break-words">
-                {currentWord?.meaning}
-              </div>
-            </div>
-
-            {currentWord?.exampleJp ? (
-              <div className="space-y-1.5 sm:space-y-2 pt-2 border-t border-line/60">
-                <div className="text-[11px] sm:text-xs font-bold text-muted uppercase tracking-wider">
-                  Contoh Kalimat / Pola Penggunaan
-                </div>
-                <div className="bg-pill/40 p-3 sm:p-3.5 rounded-xl border border-line space-y-1">
-                  <div className="text-sm sm:text-lg font-bold text-ink font-japanese break-words">
-                    {currentWord.exampleJp}
+            <div className="py-3 space-y-3">
+              <div className="bg-base-200 p-3 rounded-box border border-base-300 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xl font-bold font-jp break-words">
+                    {currentWord?.kanji || currentWord?.kana}
                   </div>
-                  {currentWord.exampleId && (
-                    <div className="text-xs sm:text-sm text-muted break-words">
-                      {currentWord.exampleId}
-                    </div>
-                  )}
+                  <div className="text-xs text-base-content/65 break-words">
+                    {currentWord?.kana}
+                    {currentWord?.romaji && <> · <span className="font-mono">{currentWord.romaji}</span></>}
+                  </div>
+                </div>
+                <span className="badge badge-soft badge-primary badge-xs font-semibold shrink-0">
+                  {currentWord?.type || 'Kosakata'}
+                </span>
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider mb-0.5">
+                  Arti Kosakata
+                </div>
+                <div className="text-base font-bold text-primary break-words">
+                  {currentWord?.meaning}
                 </div>
               </div>
-            ) : (
-              <div className="pt-2 border-t border-line/60 text-xs sm:text-sm text-muted">
-                Belum ada contoh kalimat khusus untuk kata ini.
-              </div>
-            )}
-          </div>
 
-          <div className="modal-action border-t border-line pt-3 mt-2">
-            <button
-              type="button"
-              className="btn btn-sm sm:btn-md bg-accent hover:opacity-90 text-white border-0 font-semibold px-5 sm:px-6 rounded-xl cursor-pointer"
-              onClick={() => setUsageModalOpen(false)}
-            >
-              Tutup
-            </button>
+              {currentWord?.exampleJp ? (
+                <div className="space-y-1.5 pt-2 border-t border-base-300">
+                  <div className="text-[11px] font-semibold text-base-content/60 uppercase tracking-wider">
+                    Contoh Kalimat
+                  </div>
+                  <div className="bg-base-200 p-3 rounded-box border border-base-300 space-y-1">
+                    <div className="text-sm sm:text-base font-bold font-jp break-words">
+                      {currentWord.exampleJp}
+                    </div>
+                    {currentWord.exampleId && (
+                      <div className="text-xs text-base-content/65 break-words">
+                        {currentWord.exampleId}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="pt-2 border-t border-base-300 text-xs text-base-content/60">
+                  Belum ada contoh kalimat khusus untuk kata ini.
+                </div>
+              )}
+            </div>
+
+            <div className="modal-action border-t border-base-300 pt-2.5 mt-1">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setUsageModalOpen(false)}
+              >
+                Tutup
+              </button>
+            </div>
           </div>
-        </div>
-        <form method="dialog" className="modal-backdrop" onClick={() => setUsageModalOpen(false)}>
-          <button>close</button>
-        </form>
-      </dialog>
+          <div className="modal-backdrop bg-black/50" onClick={() => setUsageModalOpen(false)} />
+        </dialog>
+      )}
 
       {/* Modal Konfirmasi Keluar dari Quiz */}
-      <dialog id="confirm_exit_quiz_modal" className={`modal ${confirmExitAction !== null ? 'modal-open' : ''}`}>
-        <div className="modal-box bg-panel border border-line text-ink max-w-md">
-          <h3 className="font-bold text-lg text-ink">Quiz Sedang Berjalan</h3>
-          <p className="py-3 text-sm text-muted">
-            Anda baru menyelesaikan <strong className="text-ink">{totalReviewed} dari {totalCards}</strong> soal. Jika keluar sekarang, sesi Quiz ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar dari Quiz?
-          </p>
-          <div className="modal-action border-t border-line pt-3 flex gap-2">
-            <button
-              type="button"
-              className="btn btn-sm sm:btn-md btn-ghost border border-line text-ink hover:bg-pill font-semibold rounded-xl cursor-pointer"
-              onClick={() => setConfirmExitAction(null)}
-            >
-              Lanjut Quiz
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm sm:btn-md bg-error hover:opacity-90 text-white border-0 font-semibold rounded-xl cursor-pointer"
-              onClick={handleConfirmExit}
-            >
-              Ya, Keluar Quiz
-            </button>
-          </div>
-        </div>
-        <form method="dialog" className="modal-backdrop" onClick={() => setConfirmExitAction(null)}>
-          <button>close</button>
-        </form>
-      </dialog>
+      <ConfirmModal
+        open={confirmExitAction !== null}
+        title="Quiz Sedang Berjalan"
+        description={`Kamu baru menyelesaikan ${totalReviewed} dari ${totalCards} soal. Jika keluar sekarang, sesi Quiz ini tidak akan tercatat di Riwayat Sesi. Yakin ingin keluar?`}
+        confirmLabel="Ya, Keluar Quiz"
+        cancelLabel="Lanjut Quiz"
+        danger
+        onCancel={() => setConfirmExitAction(null)}
+        onConfirm={handleConfirmExit}
+      />
     </div>
   )
 }

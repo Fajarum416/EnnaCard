@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import type { KanjiItem } from '../../data/kanji/types'
+import {
+  captureDragGrabOffset,
+  findBestDropTarget,
+  projectDraggedRect,
+  resolveViewportPoint,
+  type DragGrabOffset,
+  type DropCandidate,
+  type Point2D,
+} from '../../lib/dragHitTest'
 import type { KanjiCompoundQuestion, KanjiTileOption } from '../../lib/kanjiQuiz'
 import { CachedImage } from '../CachedImage'
 import {
@@ -32,6 +41,9 @@ export function KanjiCompoundStage({
   const [imgFailed, setImgFailed] = useState(false)
 
   const slotRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const tileRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+  const activeGrabRef = useRef<DragGrabOffset | null>(null)
+  const lastDragEndAtRef = useRef<number>(0)
   const autoTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -39,6 +51,7 @@ export function KanjiCompoundStage({
     setCheckState('idle')
     setHoveredSlotIdx(null)
     setImgFailed(false)
+    activeGrabRef.current = null
     return () => {
       if (autoTimerRef.current !== null) {
         window.clearTimeout(autoTimerRef.current)
@@ -79,21 +92,22 @@ export function KanjiCompoundStage({
     }
   }
 
-  const findHitSlotIndex = (clientX: number, clientY: number): number | null => {
+  const resolveHitSlotIndex = (
+    event: MouseEvent | TouchEvent | PointerEvent,
+    pagePoint: Point2D,
+  ): number | null => {
+    const candidates: DropCandidate<number>[] = []
     for (let i = 0; i < slotCount; i++) {
       const el = slotRefs.current[i]
       if (!el) continue
-      const rect = el.getBoundingClientRect()
-      if (
-        clientX >= rect.left - 10 &&
-        clientX <= rect.right + 10 &&
-        clientY >= rect.top - 10 &&
-        clientY <= rect.bottom + 10
-      ) {
-        return i
-      }
+      candidates.push({
+        key: i,
+        rect: el.getBoundingClientRect(),
+      })
     }
-    return null
+    const viewportPointer = resolveViewportPoint(event, pagePoint)
+    const draggedRect = projectDraggedRect(viewportPointer, activeGrabRef.current)
+    return findBestDropTarget(candidates, viewportPointer, draggedRect)
   }
 
   const placeTileInSlot = (tile: KanjiTileOption, targetSlotIdx?: number) => {
@@ -143,7 +157,7 @@ export function KanjiCompoundStage({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -18 }}
           transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-          className="bg-panel border-2 border-line rounded-3xl p-4 sm:p-6 space-y-5 shadow-sm"
+          className="card bg-base-100 border border-base-300 px-4 py-6 sm:px-6 sm:py-8 space-y-6"
         >
           {/* Reference Card (Illustration only; fallback to meaning if no image or offline error) */}
           {question.sourceItem.image && !imgFailed ? (
@@ -152,12 +166,12 @@ export function KanjiCompoundStage({
                 src={question.sourceItem.image}
                 alt={question.example.meaning}
                 onError={() => setImgFailed(true)}
-                className="w-40 h-40 sm:w-48 sm:h-48 md:w-56 md:h-56 rounded-2xl object-cover border-2 border-line bg-panel shadow-sm"
+                className="w-36 h-36 sm:w-44 sm:h-44 rounded-box object-cover border border-base-300 bg-base-200"
               />
             </div>
           ) : (
-            <div className="bg-bg/70 border border-line rounded-2xl p-3.5 sm:p-5 md:p-6 w-full md:max-w-xl md:mx-auto flex items-center justify-center text-center">
-              <div className="text-lg sm:text-2xl md:text-3xl lg:text-4xl font-extrabold text-accent font-meaning leading-snug break-words">
+            <div className="bg-base-200 border border-base-300 rounded-box p-3.5 sm:p-5 w-full md:max-w-xl md:mx-auto flex items-center justify-center text-center">
+              <div className="text-lg sm:text-2xl font-bold text-primary leading-snug break-words">
                 {question.example.meaning}
               </div>
             </div>
@@ -165,11 +179,11 @@ export function KanjiCompoundStage({
 
           {/* Underline Slots Area */}
           <div className="space-y-2">
-            <div className="text-[11px] font-semibold text-muted text-center">
+            <div className="text-[11px] font-medium text-base-content/60 text-center">
               {checkState === 'idle'
                 ? 'Tap atau tarik kepingan Kanji ke garis bawah sesuai urutan'
                 : checkState === 'correct'
-                  ? 'Benar! Susunan Kanji tepat 🎉'
+                  ? 'Benar! Susunan Kanji tepat'
                   : 'Susunan belum tepat — perhatikan jawaban benar di bawah'}
             </div>
 
@@ -182,19 +196,19 @@ export function KanjiCompoundStage({
                     : { x: 0, scale: 1 }
               }
               transition={{ duration: 0.35 }}
-              className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5 py-2"
+              className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 py-2"
             >
               {slots.map((tile, idx) => {
                 const isHovered = hoveredSlotIdx === idx
-                let slotStyle = 'border-b-4 border-line bg-bg/50'
+                let slotStyle = 'border-2 border-dashed border-base-300 bg-base-200'
                 if (checkState === 'correct') {
                   slotStyle = 'border-2 border-success bg-success/15 text-success'
                 } else if (checkState === 'wrong') {
                   slotStyle = 'border-2 border-error bg-error/15 text-error'
                 } else if (isHovered) {
-                  slotStyle = 'border-2 border-accent bg-accent/10 scale-105'
+                  slotStyle = 'border-2 border-primary bg-primary/10 scale-105'
                 } else if (tile) {
-                  slotStyle = 'border-2 border-accent/60 bg-pill/80 hover:border-accent'
+                  slotStyle = 'border-2 border-primary/60 bg-base-100 hover:border-primary'
                 }
 
                 return (
@@ -207,18 +221,18 @@ export function KanjiCompoundStage({
                     disabled={checkState !== 'idle'}
                     onClick={() => removeTileFromSlot(idx)}
                     aria-label={tile ? `Hapus ${tile.char} dari slot ${idx + 1}` : `Slot kosong ${idx + 1}`}
-                    className={`w-14 h-16 sm:w-18 sm:h-20 rounded-2xl flex items-center justify-center transition-all cursor-pointer disabled:cursor-default ${slotStyle}`}
+                    className={`w-14 h-[60px] sm:w-16 sm:h-[68px] rounded-box flex items-center justify-center transition-all cursor-pointer disabled:cursor-default ${slotStyle}`}
                   >
                     {tile ? (
                       <motion.span
                         layoutId={tile.id}
                         transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                        className="text-3xl sm:text-4xl font-medium font-japanese text-ink select-none"
+                        className="text-3xl sm:text-4xl font-bold font-jp text-base-content select-none"
                       >
                         {tile.char}
                       </motion.span>
                     ) : (
-                      <span className="text-xs font-bold text-muted/50 tabular-nums">{idx + 1}</span>
+                      <span className="text-xs font-bold font-mono text-base-content/40 tabular-nums">{idx + 1}</span>
                     )}
                   </button>
                 )
@@ -230,25 +244,28 @@ export function KanjiCompoundStage({
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="bg-error/10 border border-error/30 rounded-xl p-3 text-center space-y-1"
+                className="alert alert-error alert-soft py-2.5 px-3 flex flex-col items-center text-center gap-0.5"
               >
-                <div className="text-[11px] font-bold uppercase tracking-wider text-error">
+                <div className="text-[10px] font-bold uppercase tracking-wider">
                   Jawaban yang Benar
                 </div>
-                <div className="text-2xl font-medium font-japanese text-ink">
+                <div className="text-xl font-bold font-jp text-base-content">
                   {question.example.word}{' '}
-                  <span className="text-sm font-semibold text-muted">({question.example.reading})</span>
+                  <span className="text-xs font-medium text-base-content/70 font-sans">({question.example.reading})</span>
                 </div>
               </motion.div>
             )}
           </div>
 
           {/* Scrambled Tile Bank */}
-          <div className="pt-2 border-t border-line/70 space-y-2">
-            <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 min-h-[68px]">
+          <div className="pt-2 border-t border-base-300 space-y-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 min-h-[60px]">
               {availableTiles.map((tile) => (
                 <motion.button
                   key={tile.id}
+                  ref={(el) => {
+                    tileRefs.current[tile.id] = el
+                  }}
                   layoutId={tile.id}
                   type="button"
                   disabled={checkState !== 'idle'}
@@ -259,22 +276,32 @@ export function KanjiCompoundStage({
                   whileDrag={{ scale: 1.12, zIndex: 40, boxShadow: '0 10px 22px rgba(0,0,0,0.18)' }}
                   whileTap={{ scale: 0.94 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                  onDragStart={() => {
+                  onDragStart={(event, info) => {
+                    activeGrabRef.current = captureDragGrabOffset(
+                      tileRefs.current[tile.id],
+                      event,
+                      info.point,
+                    )
                     playTapSound()
                     triggerHaptic('tap')
                   }}
-                  onDrag={(_e, info) => {
-                    setHoveredSlotIdx(findHitSlotIndex(info.point.x, info.point.y))
+                  onDrag={(event, info) => {
+                    setHoveredSlotIdx(resolveHitSlotIndex(event, info.point))
                   }}
-                  onDragEnd={(_e, info) => {
-                    const hitIdx = findHitSlotIndex(info.point.x, info.point.y)
+                  onDragEnd={(event, info) => {
+                    lastDragEndAtRef.current = Date.now()
+                    const hitIdx = resolveHitSlotIndex(event, info.point)
+                    activeGrabRef.current = null
                     setHoveredSlotIdx(null)
                     if (hitIdx !== null) {
                       placeTileInSlot(tile, hitIdx)
                     }
                   }}
-                  onClick={() => placeTileInSlot(tile)}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-pill hover:bg-pill-on border-2 border-line hover:border-accent/60 text-ink text-2xl sm:text-3xl font-medium font-japanese flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none shadow-xs"
+                  onClick={() => {
+                    if (Date.now() - lastDragEndAtRef.current < 150) return
+                    placeTileInSlot(tile)
+                  }}
+                  className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-box bg-base-200 hover:bg-base-300 border border-base-300 hover:border-primary/60 text-base-content text-2xl sm:text-3xl font-bold font-jp flex items-center justify-center cursor-grab active:cursor-grabbing select-none touch-none"
                 >
                   {tile.char}
                 </motion.button>
@@ -284,12 +311,12 @@ export function KanjiCompoundStage({
 
           {/* Action Bar */}
           {(checkState === 'idle' && placedTileIds.size > 0) || checkState === 'wrong' ? (
-            <div className="flex items-center justify-center gap-2.5 pt-1">
+            <div className="flex items-center justify-center gap-2 pt-1">
               {checkState === 'idle' ? (
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="btn btn-sm sm:btn-md btn-outline border-line text-ink hover:bg-pill rounded-xl px-6 font-semibold cursor-pointer"
+                  className="btn btn-sm btn-outline border-base-300"
                 >
                   Reset Susunan
                 </button>
@@ -297,7 +324,7 @@ export function KanjiCompoundStage({
                 <button
                   type="button"
                   onClick={onNext}
-                  className="w-full sm:w-auto sm:min-w-[200px] btn btn-sm sm:btn-md bg-accent hover:opacity-90 text-white border-0 rounded-xl font-bold cursor-pointer"
+                  className="w-full sm:w-auto sm:min-w-[180px] btn btn-sm btn-primary"
                 >
                   Lanjut →
                 </button>

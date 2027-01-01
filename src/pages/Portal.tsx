@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronRight,
+  Flame,
+  HelpCircle,
+  Sparkles,
+  Trophy,
+  X,
+} from 'lucide-react'
+import { DailyXpQuotaCard } from '../components/DailyXpQuotaCard'
+import { LeagueMedalSvg } from '../components/ui/Primitives'
+import { useNowTick } from '../hooks/useNowTick'
 import { formatIntervalLabel } from '../lib/fsrs'
+import { fetchLeaderboard, type LeagueTier } from '../lib/leaderboard'
 import {
   ALL_LEARNING_MODULES,
   getDefaultKanjiLevel,
   getDefaultVocabLevel,
   isModuleEnabled,
+  type LearningModule,
 } from '../lib/learningPreferences'
 import { streak } from '../lib/mastery'
 import {
@@ -14,18 +29,28 @@ import {
   fetchUserSessionDates,
   getIndonesianGreeting,
 } from '../lib/portalStats'
+import { LEAGUE_DISPLAY_ID } from '../lib/profileAssets'
+import { pickHomeSticker } from '../lib/stickers'
 import { supabaseEnabled } from '../lib/supabase'
 import { resolveDisplayName, useAuth } from '../store/useAuth'
 import { useContentStore } from '../store/useContentStore'
 import { useKanjiStore } from '../store/useKanjiStore'
 import { useSelection } from '../store/useSelection'
+import { useStickerStore } from '../store/useStickerStore'
 import { useVocabStore } from '../store/useVocabStore'
 
 interface PortalProps {
   onLogin: () => void
 }
 
+interface MiniLeagueInfo {
+  tier: LeagueTier
+  rank: number
+  pointsToNext: number | null
+}
+
 export default function Portal({ onLogin }: PortalProps) {
+  const navigate = useNavigate()
   const user = useAuth((s) => s.user)
   const role = useAuth((s) => s.role)
   const profile = useAuth((s) => s.profile)
@@ -34,10 +59,17 @@ export default function Portal({ onLogin }: PortalProps) {
   const kanjiStats = useKanjiStore((s) => s.stats)
   const vocabChapters = useContentStore((s) => s.vocabChapters)
   const kanjiChapters = useContentStore((s) => s.kanjiChapters)
+  const stickerRules = useStickerStore((s) => s.rules)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const [cloudDates, setCloudDates] = useState<string[]>([])
   const [guideOpen, setGuideOpen] = useState(() => searchParams.get('guide') === '1')
+  const [showDueModal, setShowDueModal] = useState(false)
+  const [leagueInfo, setLeagueInfo] = useState<MiniLeagueInfo | null>(null)
+  const [failedStickerUrl, setFailedStickerUrl] = useState<string | null>(null)
+
+  const isGuest = !user
+  const isAdmin = role === 'admin'
 
   useEffect(() => {
     if (searchParams.get('guide') === '1') {
@@ -68,14 +100,42 @@ export default function Portal({ onLogin }: PortalProps) {
     }
   }, [user?.id])
 
+  useEffect(() => {
+    if (!user || isAdmin || !supabaseEnabled) {
+      setLeagueInfo(null)
+      return
+    }
+    let cancelled = false
+    void fetchLeaderboard('weekly', 'all', 50, 'all', 'league')
+      .then((res) => {
+        if (cancelled) return
+        if (res.league && res.me && !res.me.isAdminViewer && res.me.rank !== null) {
+          setLeagueInfo({
+            tier: res.league.tier,
+            rank: res.me.rank,
+            pointsToNext: res.me.pointsToNext,
+          })
+        } else {
+          setLeagueInfo(null)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLeagueInfo(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, isAdmin])
+
   const enabledModules = useMemo(() => {
-    if (user && role !== 'admin' && profile) {
+    if (user && !isAdmin && profile) {
       return profile.enabledModules
     }
     return ALL_LEARNING_MODULES
-  }, [user, role, profile])
+  }, [user, isAdmin, profile])
 
   const learningLevel = profile?.learningLevel ?? 'beginner'
+  const nowTick = useNowTick(Boolean(user), 15_000)
 
   const portal = useMemo(
     () =>
@@ -87,8 +147,9 @@ export default function Portal({ onLogin }: PortalProps) {
         kanjiChapters,
         enabledModules,
         learningLevel,
+        now: nowTick,
       }),
-    [user, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, enabledModules, learningLevel],
+    [user, kanaStats, vocabStats, kanjiStats, vocabChapters, kanjiChapters, enabledModules, learningLevel, nowTick],
   )
 
   const streakDays = useMemo(() => {
@@ -98,11 +159,40 @@ export default function Portal({ onLogin }: PortalProps) {
     return streak(merged)
   }, [user, portal.localActiveDates, cloudDates])
 
-  const greeting = getIndonesianGreeting()
-  const displayName = user ? resolveDisplayName(user, profile, 'Pelajar') : null
+  const hasActivityToday = useMemo(() => {
+    if (!user) return false
+    const todayKey = new Date().toLocaleDateString('en-CA')
+    const merged = [...portal.localActiveDates, ...cloudDates]
+    return merged.some((iso) => {
+      const d = new Date(iso)
+      return !Number.isNaN(d.getTime()) && d.toLocaleDateString('en-CA') === todayKey
+    })
+  }, [user, portal.localActiveDates, cloudDates])
+
   const isNewLearner = portal.totals.totalLearned === 0
   const showGuide = isNewLearner || guideOpen
   const { dueSummary, modules, totals, nextStep, weakItems } = portal
+  const hasDue = dueSummary.totalDue > 0
+
+  const rawHomeStickerUrl = useMemo(
+    () => pickHomeSticker(stickerRules, hasDue),
+    [stickerRules, hasDue],
+  )
+  const homeStickerUrl =
+    rawHomeStickerUrl && rawHomeStickerUrl !== failedStickerUrl ? rawHomeStickerUrl : null
+
+  useEffect(() => {
+    if (isGuest || isAdmin || dueSummary.totalDue === 0 || dueSummary.targets.length === 0) return
+    const key = `ennacard_due_modal_${user.id}`
+    try {
+      if (!window.sessionStorage.getItem(key)) {
+        window.sessionStorage.setItem(key, '1')
+        setShowDueModal(true)
+      }
+    } catch {
+      setShowDueModal(true)
+    }
+  }, [isGuest, isAdmin, dueSummary.totalDue, dueSummary.targets.length, user?.id])
 
   const nextFutureTargetTo = useMemo(() => {
     const target = dueSummary.nextFutureTarget
@@ -115,9 +205,9 @@ export default function Portal({ onLogin }: PortalProps) {
 
   const nextDueText = useMemo(() => {
     if (!dueSummary.nextFutureDueAt) return null
-    const diff = Math.max(0, dueSummary.nextFutureDueAt - Date.now())
+    const diff = Math.max(0, dueSummary.nextFutureDueAt - nowTick)
     return formatIntervalLabel(diff)
-  }, [dueSummary.nextFutureDueAt])
+  }, [dueSummary.nextFutureDueAt, nowTick])
 
   const defaultVocabLevel = getDefaultVocabLevel(learningLevel)
   const defaultKanjiLevel = getDefaultKanjiLevel(learningLevel)
@@ -132,61 +222,91 @@ export default function Portal({ onLogin }: PortalProps) {
     return first ? `/kanji/${defaultKanjiLevel}/${first.chapter}` : `/kanji?level=${defaultKanjiLevel}`
   }, [kanjiChapters, defaultKanjiLevel])
 
-  const showQuickKana =
-    isModuleEnabled(enabledModules, 'hiragana') || isModuleEnabled(enabledModules, 'katakana')
-  const showQuickVocab = isModuleEnabled(enabledModules, 'vocab')
-  const showQuickKanji = isModuleEnabled(enabledModules, 'kanji')
-  const quickCardCount =
-    (showQuickKana ? 1 : 0) + (showQuickVocab ? 1 : 0) + (showQuickKanji ? 1 : 0)
-  const quickGridClass =
-    quickCardCount <= 1
-      ? 'grid-cols-1'
-      : quickCardCount === 2
-        ? 'grid-cols-1 md:grid-cols-2'
-        : 'grid-cols-1 md:grid-cols-3'
+  const greeting = useMemo(() => getIndonesianGreeting(), [])
+  const displayName = resolveDisplayName(user, profile, 'Siswa')
+  const firstName = isGuest ? 'Tamu' : displayName.trim().split(/\s+/)[0] || 'Siswa'
+
+  const moduleCards = useMemo(() => {
+    const defs: Array<{
+      id: LearningModule
+      name: string
+      category: string
+      subtitle: string
+      glyph: string
+      defaultPath: string
+    }> = [
+      {
+        id: 'hiragana',
+        name: 'Hiragana',
+        category: 'Aksara Dasar',
+        subtitle: '71 tunggal & 33 gabungan',
+        glyph: 'あ',
+        defaultPath: '/hiragana/flashcard',
+      },
+      {
+        id: 'katakana',
+        name: 'Katakana',
+        category: 'Kata Serapan',
+        subtitle: '71 tunggal & 33 gabungan',
+        glyph: 'ア',
+        defaultPath: '/katakana/flashcard',
+      },
+      {
+        id: 'vocab',
+        name: 'Kosakata',
+        category: 'JLPT N5 & N4',
+        subtitle: 'Flashcard 3D & kuis pilihan ganda',
+        glyph: '語',
+        defaultPath: `/vocab?level=${defaultVocabLevel}`,
+      },
+      {
+        id: 'kanji',
+        name: 'Kanji',
+        category: 'N5, N4 & JFT',
+        subtitle: 'Ilustrasi, mnemonic & kuis 3 tahap',
+        glyph: '漢',
+        defaultPath: `/kanji?level=${defaultKanjiLevel}`,
+      },
+    ]
+
+    return defs
+      .filter((d) => isModuleEnabled(enabledModules, d.id))
+      .map((d) => ({
+        ...d,
+        stat: modules[d.id],
+      }))
+  }, [enabledModules, modules, defaultVocabLevel, defaultKanjiLevel])
 
   const moduleGridClass =
-    enabledModules.length <= 1
+    moduleCards.length <= 1
       ? 'grid-cols-1'
-      : enabledModules.length === 2
-        ? 'grid-cols-1 sm:grid-cols-2'
-        : enabledModules.length === 3
-          ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
-          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+      : moduleCards.length === 2
+        ? 'grid-cols-2'
+        : moduleCards.length === 3
+          ? 'grid-cols-2 lg:grid-cols-3'
+          : 'grid-cols-2 lg:grid-cols-4'
+
+  const nextStepIsChapter =
+    nextStep && (nextStep.kind === 'vocab' || nextStep.kind === 'kanji') && /^\/(vocab|kanji)\/[^/]+\/[^/]+/.test(nextStep.to)
+  const nextStepBase = nextStep ? nextStep.to.split('?')[0] : ''
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18 }}
-      className="w-full space-y-3.5 sm:space-y-4"
+      className="w-full space-y-3 sm:space-y-5"
     >
-      {/* 1. Header Sapaan & Ringkasan Kilat */}
-      <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-2.5 sm:pb-3 border-b border-line">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl md:text-2xl font-extrabold text-ink tracking-tight m-0">
-            {displayName ? `${greeting}, ${displayName}` : `${greeting}, Selamat Datang di EnnaCard`}
-          </h1>
-          <p className="text-[11px] sm:text-xs text-muted mt-0.5 mb-0">
-            {isNewLearner
-              ? 'Aplikasi flashcard & kuis bahasa Jepang offline — pilih materi apa saja sesuai kebutuhanmu.'
-              : dueSummary.totalDue > 0
-                ? `Ada ${dueSummary.totalDue} materi yang waktunya diulang hari ini agar hafalan makin kuat.`
-                : 'Semua jadwal ulanganmu aman! Lanjutkan materi baru atau perkuat bab lain.'}
-          </p>
-        </div>
-
-        <div className="flex items-center flex-wrap gap-1.5 shrink-0">
+      {/* 1. Top Greeting & Action Row */}
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-base-content truncate leading-snug min-w-0 m-0">
+          {greeting}, {firstName}
+        </h1>
+        <div className="flex items-center gap-1 shrink-0">
           {user && streakDays > 0 && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-panel border border-line text-[11px] sm:text-xs font-bold text-ink shadow-xs tabular-nums">
-              <span aria-hidden="true">🔥</span>
-              <span>{streakDays} hari</span>
-            </span>
-          )}
-          {user && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-panel border border-line text-[11px] sm:text-xs font-semibold text-ink shadow-xs tabular-nums">
-              <span className="w-1.5 h-1.5 rounded-full bg-ok shrink-0" />
-              <span>{totals.totalMastered} hafal kuat</span>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-base-content mr-1">
+              <Flame className="w-3.5 h-3.5 text-warning" />
+              <span className="font-mono tabular-nums font-semibold">{streakDays}h</span>
             </span>
           )}
           {!isNewLearner && (
@@ -194,675 +314,579 @@ export default function Portal({ onLogin }: PortalProps) {
               type="button"
               onClick={() => (guideOpen ? closeGuide() : setGuideOpen(true))}
               aria-expanded={guideOpen}
-              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] sm:text-xs font-semibold cursor-pointer transition-colors ${
-                guideOpen
-                  ? 'bg-accent/15 border-accent/40 text-accent'
-                  : 'bg-pill hover:bg-pill-on border-line text-ink'
+              className={`btn btn-ghost btn-xs gap-1 px-1.5 ${
+                guideOpen ? 'text-primary' : 'text-base-content/70'
               }`}
             >
-              <span>? Info &amp; Panduan</span>
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Panduan</span>
             </button>
           )}
           {user && (
             <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
+              to="/leaderboard"
+              className="hidden sm:inline-flex btn btn-ghost btn-xs gap-1 text-primary no-underline"
             >
-              <span>Progres Lengkap</span>
-              <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
+              <Trophy className="w-3.5 h-3.5" /> Peringkat
             </Link>
           )}
         </div>
-      </section>
+      </div>
 
-      {/* 2. Hero Section: Progressive Onboarding (baru) vs Dual Action Cards (aktif) */}
-      {isNewLearner ? (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="badge badge-soft badge-accent badge-xs font-bold">Mulai Cepat</span>
-              <h2 className="text-sm sm:text-base font-bold text-ink m-0">
-                Pilih materi yang ingin kamu pelajari sekarang
-              </h2>
+      {/* 2. Daily XP Quota + Daily Missions Card (students only) */}
+      <DailyXpQuotaCard dueCount={dueSummary.totalDue} hasActivityToday={hasActivityToday} />
+
+      {/* 3. Compact 1-Line Mini League Strip */}
+      {!isGuest && !isAdmin && leagueInfo && (
+        <button
+          type="button"
+          onClick={() => navigate('/leaderboard')}
+          className="card w-full bg-base-100 border border-base-300 hover:border-primary/50 cursor-pointer transition-colors text-left"
+        >
+          <div className="px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <LeagueMedalSvg tier={leagueInfo.tier} size={22} />
+              <span className="text-xs font-semibold truncate">
+                {LEAGUE_DISPLAY_ID[leagueInfo.tier].name}
+              </span>
+              <span className="font-mono tabular-nums text-xs font-bold text-primary shrink-0">
+                #{leagueInfo.rank}
+              </span>
+              <span className="text-base-content/30 hidden sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[11px] text-base-content/60 truncate">
+                {leagueInfo.pointsToNext !== null && leagueInfo.pointsToNext > 0 && leagueInfo.rank > 1
+                  ? `${leagueInfo.pointsToNext.toLocaleString('id-ID')} XP ke #${leagueInfo.rank - 1}`
+                  : 'Memimpin grup!'}
+              </span>
             </div>
-            <span className="text-[11px] text-muted">
-              Bisa langsung dipakai tanpa login · Tersedia {totals.totalItems} materi
-            </span>
+            <ChevronRight className="w-4 h-4 text-base-content/45 shrink-0" />
           </div>
+        </button>
+      )}
 
-          <div className={`grid ${quickGridClass} gap-2.5`}>
-            {showQuickKana && (
-              <Link
-                to={isModuleEnabled(enabledModules, 'hiragana') ? '/hiragana/flashcard' : '/katakana/flashcard'}
-                className="group bg-bg/60 hover:bg-pill/60 border border-line hover:border-ok/50 rounded-xl p-3 no-underline transition-all flex items-start gap-3"
-              >
-                <span className="w-9 h-9 rounded-lg bg-ok/15 text-ok jp text-xl font-medium flex items-center justify-center shrink-0">
-                  {isModuleEnabled(enabledModules, 'hiragana') ? 'あ' : 'ア'}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-bold text-ink group-hover:text-ok transition-colors">
-                    {isModuleEnabled(enabledModules, 'hiragana') && isModuleEnabled(enabledModules, 'katakana')
-                      ? 'Hiragana & Katakana'
-                      : isModuleEnabled(enabledModules, 'hiragana')
-                        ? 'Hiragana'
-                        : 'Katakana'}
-                  </div>
-                  <p className="text-[11px] text-muted mt-0.5 mb-1.5 line-clamp-2">
-                    104 huruf dasar &amp; gabungan + latihan kata dan kuis.
-                  </p>
-                  <span className="text-[11px] font-bold text-ok inline-flex items-center gap-1">
-                    {isModuleEnabled(enabledModules, 'hiragana') ? 'Buka Hiragana →' : 'Buka Katakana →'}
-                  </span>
-                </div>
-              </Link>
-            )}
-
-            {showQuickVocab && (
-              <Link
-                to={firstVocabTarget}
-                className="group bg-bg/60 hover:bg-pill/60 border border-line hover:border-accent/50 rounded-xl p-3 no-underline transition-all flex items-start gap-3"
-              >
-                <span className="w-9 h-9 rounded-lg bg-accent/15 text-accent jp text-lg font-medium flex items-center justify-center shrink-0">
-                  語
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-bold text-ink group-hover:text-accent transition-colors">
-                    Kosakata N5 &amp; N4
-                  </div>
-                  <p className="text-[11px] text-muted mt-0.5 mb-1.5 line-clamp-2">
-                    Flashcard ber-audio pelafalan Jepang + kuis pilihan ganda bolak-balik.
-                  </p>
-                  <span className="text-[11px] font-bold text-accent inline-flex items-center gap-1">
-                    Mulai Kosakata {defaultVocabLevel.toUpperCase()} →
-                  </span>
-                </div>
-              </Link>
-            )}
-
-            {showQuickKanji && (
-              <Link
-                to={firstKanjiTarget}
-                className="group bg-bg/60 hover:bg-pill/60 border border-line hover:border-secondary/50 rounded-xl p-3 no-underline transition-all flex items-start gap-3"
-              >
-                <span className="w-9 h-9 rounded-lg bg-secondary/15 text-secondary jp text-lg font-medium flex items-center justify-center shrink-0">
-                  漢
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-bold text-ink group-hover:text-secondary transition-colors">
-                    Kanji N5, N4 &amp; JFT
-                  </div>
-                  <p className="text-[11px] text-muted mt-0.5 mb-1.5 line-clamp-2">
-                    Ilustrasi visual, bacaan On/Kun, contoh kata &amp; kuis 3 tahap.
-                  </p>
-                  <span className="text-[11px] font-bold text-secondary inline-flex items-center gap-1">
-                    Mulai Kanji {defaultKanjiLevel.toUpperCase()} →
-                  </span>
-                </div>
-              </Link>
-            )}
+      {/* 4. Hero Section: Quick Start (new learner) vs Dual Action Cards (active) */}
+      {isNewLearner ? (
+        <section className="card bg-base-100 border border-base-300">
+          <div className="card-body p-4 sm:p-6 gap-4">
+            <div>
+              <h1 className="text-lg sm:text-2xl font-bold tracking-tight m-0">Mulai Cepat</h1>
+              <p className="text-xs sm:text-sm text-base-content/65 mt-0.5 mb-0">
+                Pilih modul pertama untuk mulai membangun jadwal pengulangan FSRS · {totals.totalItems} materi tersedia.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {moduleCards.slice(0, 3).map((m) => {
+                const target =
+                  m.id === 'vocab'
+                    ? firstVocabTarget
+                    : m.id === 'kanji'
+                      ? firstKanjiTarget
+                      : m.defaultPath
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => navigate(target)}
+                    className="card bg-base-200 border border-base-300 hover:border-primary text-left cursor-pointer transition-colors"
+                  >
+                    <div className="card-body p-3.5 gap-1">
+                      <span className="font-jp text-2xl font-bold text-primary">{m.glyph}</span>
+                      <p className="font-semibold text-sm m-0">{m.name}</p>
+                      <p className="text-xs text-base-content/60 m-0">{m.subtitle}</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </section>
       ) : (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3">
-          {/* Kartu Kiri: Waktunya Ulang */}
-          <div className="lg:col-span-7 bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5">
-            {dueSummary.totalDue > 0 && dueSummary.primaryTarget ? (
-              <>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="badge badge-soft badge-accent badge-xs font-bold">
-                        Waktunya Ulang
-                      </span>
-                      <span className="text-[11px] text-muted">
-                        Prioritas utama: <strong className="text-ink">{dueSummary.primaryTarget.label}</strong> ({dueSummary.primaryTarget.dueCount})
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-                      <span className="text-2xl sm:text-3xl font-black text-accent tabular-nums leading-none">
-                        {dueSummary.totalDue}
-                      </span>
-                      <span className="text-xs sm:text-sm font-bold text-ink">
-                        materi siap diulang hari ini
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Chip Antrean Ulangan per Modul/Bab */}
-                <div className="flex flex-wrap gap-1.5">
-                  {dueSummary.targets.slice(0, 5).map((t) => (
-                    <Link
-                      key={t.to}
-                      to={t.to}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] font-semibold text-ink no-underline transition-colors"
-                    >
-                      <span>{t.label}</span>
-                      <span className="px-1.5 rounded-full bg-accent/15 text-accent font-bold tabular-nums">
-                        {t.dueCount}
-                      </span>
-                    </Link>
-                  ))}
-                  {dueSummary.targets.length > 5 && (
-                    <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-medium text-muted">
-                      +{dueSummary.targets.length - 5} bab lainnya
-                    </span>
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+          {/* Card 1: Waktunya Ulang */}
+          <div className="lg:col-span-7 card card-side bg-base-100 border border-base-300 overflow-hidden h-[136px] sm:h-[164px]">
+            <figure className="w-[136px] sm:w-[164px] h-full aspect-square shrink-0 bg-base-200 border-r border-base-300 m-0 flex items-center justify-center">
+              {homeStickerUrl ? (
+                <img
+                  src={homeStickerUrl}
+                  alt={hasDue ? 'Stiker jatuh tempo' : 'Stiker semua beres'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedStickerUrl(homeStickerUrl)}
+                  className="w-full h-full object-cover block"
+                />
+              ) : (
+                <div
+                  className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center ${
+                    hasDue ? 'bg-primary/15 text-primary' : 'bg-success/15 text-success'
+                  }`}
+                >
+                  {hasDue ? (
+                    <Sparkles className="w-6 h-6 sm:w-7 sm:h-7" />
+                  ) : (
+                    <CheckCircle2 className="w-6 h-6 sm:w-7 sm:h-7" />
                   )}
                 </div>
+              )}
+            </figure>
 
-                <div>
-                  <Link
-                    to={dueSummary.primaryTarget.to}
-                    className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm no-underline transition-opacity"
-                  >
-                    <span>Mulai Ulang Sekarang</span>
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-stretch gap-3.5 sm:gap-4 flex-1">
-                <div className="aspect-square min-w-[76px] sm:min-w-[96px] rounded-xl bg-ok/15 text-ok flex items-center justify-center shrink-0">
-                  <svg className="w-8 h-8 sm:w-10 sm:h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-                  </svg>
-                </div>
-
-                <div className="min-w-0 flex-1 flex flex-col justify-between gap-2.5">
-                  <div>
-                    <span className="badge badge-soft badge-success badge-xs font-bold mb-1">
-                      Semua Ulangan Beres
-                    </span>
-                    <h2 className="text-sm sm:text-base font-bold text-ink m-0">
-                      Belum ada materi yang perlu diulang saat ini
-                    </h2>
-                    <p className="text-[11px] sm:text-xs text-muted mt-0.5 mb-0">
-                      {nextDueText && dueSummary.nextFutureTarget
-                        ? `Pengingat ulangan berikutnya dalam ${nextDueText} (${dueSummary.nextFutureTarget.label}).`
-                        : 'Kamu bisa mempelajari materi baru di sebelah kanan atau latihan bebas kapan saja.'}
-                    </p>
-                  </div>
-
-                  {dueSummary.nextFutureTarget && nextFutureTargetTo && (
-                    <div>
-                      <Link
-                        to={nextFutureTargetTo}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-                      >
-                        <span>Lihat {dueSummary.nextFutureTarget.label}</span>
-                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                          <polyline points="9 18 15 12 9 6" />
-                        </svg>
-                      </Link>
-                    </div>
-                  )}
+            <div className="flex-1 min-w-0 p-2.5 sm:p-4 flex flex-col justify-between gap-1.5">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[10px] sm:text-xs font-medium text-base-content/60 truncate m-0">
+                  {hasDue ? 'Waktunya Ulang · FSRS' : 'Semua Beres · 0 Tunggakan'}
+                </p>
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-mono tabular-nums text-2xl sm:text-4xl font-bold leading-none tracking-tight text-base-content">
+                    {dueSummary.totalDue}
+                  </span>
+                  <span className="text-[11px] sm:text-xs text-base-content/60 truncate">
+                    {hasDue
+                      ? 'kartu jatuh tempo'
+                      : nextDueText
+                        ? `ulang berikut ${nextDueText}`
+                        : 'tidak ada tunggakan'}
+                  </span>
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Kartu Kanan: Langkah Berikutnya (Cerdas, anti-buntu) */}
-          <div className="lg:col-span-5 bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5">
-            {nextStep ? (
-              <>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pill border border-line text-ink text-[11px] font-bold">
-                      {nextStep.tag}
-                    </span>
-                    <span className="text-[11px] font-semibold text-accent truncate">{nextStep.badge}</span>
-                  </div>
-                  <h2 className="text-sm sm:text-base font-bold text-ink mt-0 mb-0.5 truncate">
-                    {nextStep.title}
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-muted m-0">{nextStep.subtitle}</p>
-                </div>
-
-                <div>
-                  <Link
-                    to={nextStep.to}
-                    className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-bold text-xs sm:text-sm no-underline transition-colors"
-                  >
-                    <span>{nextStep.ctaLabel}</span>
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <>
-                <div>
-                  <span className="badge badge-soft badge-success badge-xs font-bold mb-1">
-                    Pencapaian Penuh
-                  </span>
-                  <h2 className="text-sm sm:text-base font-bold text-ink m-0">
-                    Semua materi sudah pernah dipelajari!
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-muted mt-0.5 mb-0">
-                    Fokus pertajam ingatan dengan latihan ulangan atau cek statistik belajarmu.
-                  </p>
-                </div>
-                {user && (
-                  <div>
-                    <Link
-                      to="/dashboard"
-                      className="inline-flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-2 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-bold text-xs sm:text-sm no-underline transition-colors"
+              {dueSummary.targets.length > 0 && (
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {dueSummary.targets.slice(0, 5).map((t) => (
+                    <button
+                      key={t.to}
+                      type="button"
+                      onClick={() => navigate(t.to)}
+                      className="btn btn-soft btn-xs h-5 min-h-0 px-2 text-[10px] whitespace-nowrap shrink-0"
                     >
-                      <span>Buka Progres Lengkap</span>
-                    </Link>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </section>
-      )}
+                      {t.label} ({t.dueCount})
+                    </button>
+                  ))}
+                </div>
+              )}
 
-      {/* Panduan Lengkap & Informasi Fitur (otomatis untuk pengguna baru, atau via ? Info & Panduan) */}
-      {showGuide && (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs sm:text-sm font-bold text-ink m-0">
-              Cara Belajar &amp; Fitur EnnaCard
-            </h2>
-            {!isNewLearner && (
               <button
                 type="button"
-                onClick={closeGuide}
-                className="text-[11px] font-semibold text-muted hover:text-ink bg-transparent border-0 cursor-pointer p-0"
+                onClick={() =>
+                  navigate(
+                    hasDue && dueSummary.primaryTarget
+                      ? dueSummary.primaryTarget.to
+                      : nextFutureTargetTo || nextStep?.to || firstVocabTarget,
+                  )
+                }
+                className="btn btn-primary btn-xs sm:btn-sm w-full sm:w-auto sm:self-start gap-1"
               >
-                Tutup
+                {hasDue ? 'Mulai Ulang' : 'Lihat Bab Berikutnya'}
+                <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div className="bg-bg/50 border border-line rounded-xl p-2.5 flex items-start gap-2.5">
-              <span className="w-6 h-6 rounded-full bg-accent/15 text-accent text-xs font-bold flex items-center justify-center shrink-0">
-                1
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-ink">Pilih Materi Bebas</div>
-                <p className="text-[11px] text-muted m-0 mt-0.5">
-                  Bebas mulai dari Hiragana, Katakana, Kosakata, atau Kanji sesuai kebutuhan belajarmu.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-bg/50 border border-line rounded-xl p-2.5 flex items-start gap-2.5">
-              <span className="w-6 h-6 rounded-full bg-accent/15 text-accent text-xs font-bold flex items-center justify-center shrink-0">
-                2
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-ink">Kartu, Audio &amp; Kuis</div>
-                <p className="text-[11px] text-muted m-0 mt-0.5">
-                  Tersedia flashcard ber-audio Jepang, ilustrasi Kanji, latihan kata, dan kuis interaktif.
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-bg/50 border border-line rounded-xl p-2.5 flex items-start gap-2.5">
-              <span className="w-6 h-6 rounded-full bg-accent/15 text-accent text-xs font-bold flex items-center justify-center shrink-0">
-                3
-              </span>
-              <div className="min-w-0">
-                <div className="text-xs font-bold text-ink">Pengingat Pintar &amp; Offline</div>
-                <p className="text-[11px] text-muted m-0 mt-0.5">
-                  Jadwal ulangan diatur otomatis sebelum lupa. Tetap bisa dipakai tanpa internet &amp; sinkron saat login.
-                </p>
-              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted pt-0.5">
-            <span><strong className="text-ink">N5:</strong> Tingkat Dasar</span>
-            <span><strong className="text-ink">N4:</strong> Menengah Awal</span>
-            <span><strong className="text-ink">JFT:</strong> Ujian Persiapan Kerja di Jepang</span>
+          {/* Card 2: Dynamic Recommendation */}
+          <div className="lg:col-span-5 card bg-base-100 border border-base-300">
+            <div className="card-body p-3.5 sm:p-5 flex-col justify-between gap-3">
+              {nextStep ? (
+                <>
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold text-primary m-0 truncate">
+                        {nextStep.tag}
+                      </p>
+                      <span className="font-mono tabular-nums text-[10px] font-semibold text-base-content/60 shrink-0">
+                        {nextStep.badge}
+                      </span>
+                    </div>
+                    <h2 className="text-sm sm:text-base font-bold m-0 truncate sm:whitespace-normal">
+                      {nextStep.title}
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-base-content/60 line-clamp-1 sm:line-clamp-2 m-0">
+                      {nextStep.subtitle}
+                    </p>
+                  </div>
+                  {nextStepIsChapter ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(nextStepBase)}
+                        className="btn btn-outline border-base-300 btn-sm"
+                      >
+                        Flashcard
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`${nextStepBase}?mode=quiz`)}
+                        className="btn btn-primary btn-sm gap-1"
+                      >
+                        Mulai Quiz
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => navigate(nextStep.to)}
+                      className="btn btn-primary btn-sm w-full sm:w-auto sm:self-start gap-1"
+                    >
+                      {nextStep.ctaLabel}
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-1.5 flex flex-col justify-between h-full">
+                  <div>
+                    <p className="text-[11px] font-semibold text-success m-0">Pencapaian Penuh</p>
+                    <h2 className="text-sm sm:text-base font-bold m-0 mt-0.5">
+                      Semua materi sudah pernah dipelajari!
+                    </h2>
+                    <p className="text-[11px] sm:text-xs text-base-content/60 m-0 mt-0.5">
+                      Pertajam ingatan dengan latihan ulangan atau cek statistik belajarmu.
+                    </p>
+                  </div>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/dashboard')}
+                      className="btn btn-outline border-base-300 btn-sm self-start gap-1"
+                    >
+                      Buka Progres <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       )}
 
-      {/* 3. Semua Modul Belajar (Bebas Pilih Tanpa Urutan) */}
+      {/* 5. Collapsible 3-step Guide Panel */}
+      {showGuide && (
+        <section className="card bg-base-100 border border-base-300">
+          <div className="card-body p-4 gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold m-0">Cara Belajar &amp; Fitur EnnaCard</h2>
+              {!isNewLearner && (
+                <button type="button" onClick={closeGuide} className="btn btn-ghost btn-xs gap-1">
+                  Tutup <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-semibold m-0">1. Pelajari Kartu Baru</p>
+                <p className="text-base-content/65 leading-relaxed m-0">
+                  Mulai dari Kana (Hiragana &amp; Katakana), lalu lanjut ke bab Kosakata dan Kanji.
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-semibold m-0">2. Nilai dengan Jujur (FSRS)</p>
+                <p className="text-base-content/65 leading-relaxed m-0">
+                  Pilih Lupa, Sulit, Ingat, atau Mudah agar jadwal ulang menyesuaikan daya ingatmu.
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                <p className="font-semibold m-0">3. Uji di Quiz &amp; Liga XP</p>
+                <p className="text-base-content/65 leading-relaxed m-0">
+                  Raih akurasi ≥ 50% untuk mengumpulkan XP dan naik divisi di Liga Mingguan.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-base-content/60 pt-1 border-t border-base-300">
+              <span>
+                <strong className="text-base-content">N5:</strong> Tingkat Dasar
+              </span>
+              <span>
+                <strong className="text-base-content">N4:</strong> Menengah Awal
+              </span>
+              <span>
+                <strong className="text-base-content">JFT:</strong> Ujian Persiapan Kerja di Jepang
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 6. Module Grid */}
       <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-xs sm:text-sm font-bold text-ink m-0 uppercase tracking-wide">
-            Semua Modul Belajar
-          </h2>
-          <span className="text-[11px] text-muted hidden sm:inline">
-            Bebas pilih materi — tiap modul memiliki mode daftar, latihan, dan kuis
-          </span>
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs sm:text-sm font-semibold m-0">Modul Belajar</h2>
+          <span className="text-[11px] text-base-content/60">{moduleCards.length} modul</span>
         </div>
 
-        <div className={`grid ${moduleGridClass} gap-2.5 sm:gap-3`}>
-          {/* Modul 1: Hiragana */}
-          {isModuleEnabled(enabledModules, 'hiragana') && (
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-ok/40 transition-colors">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-ok">
-                  Aksara Dasar
-                </span>
-                <span className="text-xs font-bold text-ink tabular-nums">
-                  {modules.hiragana.pctMastered}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-ok/15 text-ok jp text-lg font-medium flex items-center justify-center shrink-0">
-                  あ
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-ink m-0">Hiragana</h3>
-                    {modules.hiragana.due > 0 && (
-                      <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">
-                        {modules.hiragana.due} ulang
+        <div className={`grid ${moduleGridClass} gap-2.5 sm:gap-3.5`}>
+          {moduleCards.map((m) => (
+            <div
+              key={m.id}
+              onClick={() => navigate(m.defaultPath)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') navigate(m.defaultPath)
+              }}
+              className="card bg-base-100 border border-base-300 hover:border-primary/60 cursor-pointer transition-all active:scale-[0.98]"
+            >
+              <div className="card-body p-3 sm:p-4 justify-between gap-2">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-8 h-8 rounded-lg bg-base-200 flex items-center justify-center font-jp text-base font-bold text-primary shrink-0">
+                        {m.glyph}
                       </span>
-                    )}
+                      <div className="min-w-0">
+                        <h3 className="text-xs sm:text-sm font-semibold truncate m-0">{m.name}</h3>
+                        <p className="hidden sm:block text-[11px] text-base-content/60 truncate m-0">
+                          {m.category}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="font-mono tabular-nums text-xs font-bold shrink-0">
+                      {m.stat.pctMastered}%
+                    </span>
                   </div>
-                  <p className="text-[11px] text-muted m-0 truncate">
-                    71 tunggal &amp; 33 gabungan
-                  </p>
+
+                  <div className="space-y-1">
+                    <progress
+                      className="progress progress-primary w-full h-1.5"
+                      value={m.stat.pctMastered}
+                      max={100}
+                    />
+                    <div className="flex items-center justify-between text-[10px] text-base-content/60">
+                      <span className="hidden sm:inline font-mono tabular-nums">
+                        Hafal {m.stat.mastered}/{m.stat.total}
+                      </span>
+                      <span className="sm:hidden font-mono tabular-nums">
+                        {m.stat.due > 0
+                          ? `${m.stat.due} ulang`
+                          : `${m.stat.mastered}/${m.stat.total} kuat`}
+                      </span>
+                      {m.stat.due > 0 && (
+                        <span className="hidden sm:inline font-medium text-error">
+                          {m.stat.due} ulang
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] text-muted tabular-nums">
-                <span>Hafal kuat: {modules.hiragana.mastered}/{modules.hiragana.total}</span>
-                <span>Dipelajari: {modules.hiragana.learned}</span>
-              </div>
-              <div className="w-full h-1.5 bg-pill rounded-full overflow-hidden">
-                <div className="h-full bg-ok transition-all duration-300" style={{ width: `${modules.hiragana.pctMastered}%` }} />
-              </div>
-            </div>
-
-            <div className="flex items-center flex-wrap gap-1.5">
-              <Link
-                to="/hiragana/flashcard"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                Daftar Huruf
-              </Link>
-              <Link
-                to="/hiragana/word"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                Latihan Kata
-              </Link>
-              {modules.hiragana.due > 0 && (
-                <Link
-                  to="/practice/hiragana?due=1"
-                  className="px-2.5 py-1 rounded-lg bg-accent/15 hover:bg-accent/25 text-[11px] sm:text-xs font-bold text-accent no-underline transition-colors ml-auto"
+                {/* Desktop sub-level quick buttons */}
+                <div
+                  className="hidden sm:flex flex-wrap gap-1 pt-2 border-t border-base-300"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  Ulang ({modules.hiragana.due})
-                </Link>
-              )}
-            </div>
-          </div>
-          )}
-
-          {/* Modul 2: Katakana */}
-          {isModuleEnabled(enabledModules, 'katakana') && (
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-accent/40 transition-colors">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-accent">
-                  Kata Serapan &amp; Asing
-                </span>
-                <span className="text-xs font-bold text-ink tabular-nums">
-                  {modules.katakana.pctMastered}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-accent/15 text-accent jp text-lg font-medium flex items-center justify-center shrink-0">
-                  ア
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-ink m-0">Katakana</h3>
-                    {modules.katakana.due > 0 && (
-                      <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">
-                        {modules.katakana.due} ulang
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted m-0 truncate">
-                    71 tunggal &amp; 33 gabungan
-                  </p>
+                  {(m.id === 'hiragana' || m.id === 'katakana') && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/${m.id}/flashcard`)}
+                        className="btn btn-soft btn-xs"
+                      >
+                        Daftar Huruf
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/${m.id}/word`)}
+                        className="btn btn-soft btn-xs"
+                      >
+                        Kata
+                      </button>
+                      {m.stat.due > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/practice/${m.id}?due=1`)}
+                          className="btn btn-soft btn-error btn-xs"
+                        >
+                          Ulang ({m.stat.due})
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {m.id === 'vocab' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/vocab?level=n5')}
+                        className="btn btn-soft btn-xs"
+                      >
+                        N5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/vocab?level=n4')}
+                        className="btn btn-soft btn-xs"
+                      >
+                        N4
+                      </button>
+                    </>
+                  )}
+                  {m.id === 'kanji' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/kanji?level=n5')}
+                        className="btn btn-soft btn-xs"
+                      >
+                        N5
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/kanji?level=n4')}
+                        className="btn btn-soft btn-xs"
+                      >
+                        N4
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/kanji?level=jft')}
+                        className="btn btn-soft btn-xs"
+                      >
+                        JFT
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] text-muted tabular-nums">
-                <span>Hafal kuat: {modules.katakana.mastered}/{modules.katakana.total}</span>
-                <span>Dipelajari: {modules.katakana.learned}</span>
-              </div>
-              <div className="w-full h-1.5 bg-pill rounded-full overflow-hidden">
-                <div className="h-full bg-accent transition-all duration-300" style={{ width: `${modules.katakana.pctMastered}%` }} />
-              </div>
-            </div>
-
-            <div className="flex items-center flex-wrap gap-1.5">
-              <Link
-                to="/katakana/flashcard"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                Daftar Huruf
-              </Link>
-              <Link
-                to="/katakana/word"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                Latihan Kata
-              </Link>
-              {modules.katakana.due > 0 && (
-                <Link
-                  to="/practice/katakana?due=1"
-                  className="px-2.5 py-1 rounded-lg bg-accent/15 hover:bg-accent/25 text-[11px] sm:text-xs font-bold text-accent no-underline transition-colors ml-auto"
-                >
-                  Ulang ({modules.katakana.due})
-                </Link>
-              )}
-            </div>
-          </div>
-          )}
-
-          {/* Modul 3: Kosakata */}
-          {isModuleEnabled(enabledModules, 'vocab') && (
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-[#e6a23c]/50 transition-colors">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#e6a23c]">
-                  Kata Harian + Audio
-                </span>
-                <span className="text-xs font-bold text-ink tabular-nums">
-                  {modules.vocab.pctMastered}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-[#e6a23c]/15 text-[#e6a23c] jp text-lg font-medium flex items-center justify-center shrink-0">
-                  語
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-ink m-0">Kosakata</h3>
-                    {modules.vocab.due > 0 && (
-                      <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">
-                        {modules.vocab.due} ulang
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted m-0 truncate">
-                    {modules.vocab.total} kata · flashcard &amp; kuis
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] text-muted tabular-nums">
-                <span>Hafal kuat: {modules.vocab.mastered}/{modules.vocab.total}</span>
-                <span>Dipelajari: {modules.vocab.learned}</span>
-              </div>
-              <div className="w-full h-1.5 bg-pill rounded-full overflow-hidden">
-                <div className="h-full bg-[#e6a23c] transition-all duration-300" style={{ width: `${modules.vocab.pctMastered}%` }} />
-              </div>
-            </div>
-
-            <div className="flex items-center flex-wrap gap-1.5">
-              <Link
-                to="/vocab?level=n5"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                N5 Dasar
-              </Link>
-              <Link
-                to="/vocab?level=n4"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                N4 Lanjutan
-              </Link>
-            </div>
-          </div>
-          )}
-
-          {/* Modul 4: Kanji */}
-          {isModuleEnabled(enabledModules, 'kanji') && (
-          <div className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm flex flex-col justify-between gap-2.5 hover:border-secondary/40 transition-colors">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-secondary">
-                  Arti, Bacaan &amp; Ilustrasi
-                </span>
-                <span className="text-xs font-bold text-ink tabular-nums">
-                  {modules.kanji.pctMastered}%
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-lg bg-secondary/15 text-secondary jp text-lg font-medium flex items-center justify-center shrink-0">
-                  漢
-                </span>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h3 className="text-sm sm:text-base font-bold text-ink m-0">Kanji</h3>
-                    {modules.kanji.due > 0 && (
-                      <span className="badge badge-soft badge-accent badge-xs font-bold tabular-nums">
-                        {modules.kanji.due} ulang
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-muted m-0 truncate">
-                    {modules.kanji.total} kanji · kuis 3 tahap
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex justify-between text-[11px] text-muted tabular-nums">
-                <span>Hafal kuat: {modules.kanji.mastered}/{modules.kanji.total}</span>
-                <span>Dipelajari: {modules.kanji.learned}</span>
-              </div>
-              <div className="w-full h-1.5 bg-pill rounded-full overflow-hidden">
-                <div className="h-full bg-secondary transition-all duration-300" style={{ width: `${modules.kanji.pctMastered}%` }} />
-              </div>
-            </div>
-
-            <div className="flex items-center flex-wrap gap-1.5">
-              <Link
-                to="/kanji?level=n5"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                N5
-              </Link>
-              <Link
-                to="/kanji?level=n4"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                N4
-              </Link>
-              <Link
-                to="/kanji?level=jft"
-                className="px-2.5 py-1 rounded-lg bg-pill hover:bg-pill-on border border-line text-[11px] sm:text-xs font-semibold text-ink no-underline transition-colors"
-              >
-                JFT Kerja
-              </Link>
-            </div>
-          </div>
-          )}
+          ))}
         </div>
       </section>
 
-      {/* 4. Strip Sekunder: Perlu Diperkuat */}
+      {/* 7. Weak Items Carousel */}
       {weakItems.length > 0 && (
-        <section className="bg-panel border border-line rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-sm space-y-2">
+        <section className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-xs sm:text-sm font-bold text-ink m-0">Perlu Diperkuat</h2>
-              <span className="text-[11px] text-muted hidden sm:inline">
-                Materi yang masih sering salah agar cepat kamu kuasai
-              </span>
-            </div>
+            <h2 className="text-xs sm:text-sm font-semibold m-0">Perlu Diperkuat</h2>
             {user && (
               <Link
                 to="/dashboard"
-                className="text-[11px] sm:text-xs font-bold text-accent no-underline hover:underline shrink-0"
+                className="btn btn-link btn-xs px-0 h-auto min-h-0 no-underline hover:underline text-primary gap-0.5"
               >
-                Analisis Lengkap →
+                Analisis <ArrowRight className="w-3 h-3" />
               </Link>
             )}
           </div>
-
-          <div className="flex gap-2 overflow-x-auto pb-0.5">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5 snap-x snap-mandatory scroll-px-1">
             {weakItems.map((item) => (
-              <Link
+              <button
                 key={item.id}
-                to={item.to}
-                className="min-w-[132px] sm:min-w-[150px] shrink-0 bg-bg/60 hover:bg-pill/60 border border-line rounded-xl p-2.5 no-underline transition-colors space-y-1"
+                type="button"
+                onClick={() => navigate(item.to)}
+                className="card bg-base-100 border border-base-300 hover:border-error min-w-[112px] shrink-0 snap-start text-left cursor-pointer active:scale-[0.97] transition-transform"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[10px] font-bold text-accent truncate">{item.badge}</span>
-                  <span className="badge badge-soft badge-error badge-xs font-semibold tabular-nums shrink-0">
-                    {item.wrongCount}x
-                  </span>
+                <div className="card-body p-2.5 gap-1">
+                  <div className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className="text-base-content/60 truncate">{item.badge}</span>
+                    <span className="font-mono tabular-nums font-semibold text-error shrink-0">
+                      {item.wrongCount}×
+                    </span>
+                  </div>
+                  <p className="font-jp text-lg font-bold leading-none truncate m-0">{item.display}</p>
+                  <p className="text-[10px] text-base-content/60 truncate m-0">{item.subtext}</p>
                 </div>
-                <div className="jp text-base font-medium text-ink truncate">{item.display}</div>
-                <div className="text-[10px] font-meaning text-muted truncate">{item.subtext}</div>
-              </Link>
+              </button>
             ))}
           </div>
         </section>
       )}
 
-      {/* 6. Banner Sinkronisasi Tamu (non-intrusif) */}
-      {!user && totals.totalLearned > 0 && supabaseEnabled && (
-        <section className="bg-panel border border-accent/30 rounded-xl sm:rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 shadow-xs">
-          <div className="space-y-0.5">
-            <div className="text-xs font-bold text-ink">
-              Kamu sudah mempelajari {totals.totalLearned} materi secara lokal
+      {/* 8. Guest Sync Banner */}
+      {isGuest && supabaseEnabled && (
+        <section className="card bg-base-100 border border-base-300">
+          <div className="card-body p-4 flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-semibold m-0">Sinkronkan Progres Belajarmu</h3>
+              <p className="text-xs text-base-content/65 m-0">
+                Masuk dengan Google untuk menyimpan jadwal FSRS ke cloud, membuka semua bab, dan ikut Liga Mingguan.
+              </p>
             </div>
-            <p className="text-[11px] text-muted m-0">
-              Masuk dengan Google agar progres &amp; jadwal pengingat ulangan tetap tersimpan antar perangkat.
-            </p>
+            <button type="button" onClick={onLogin} className="btn btn-primary btn-sm w-full sm:w-auto">
+              Masuk dengan Google
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onLogin}
-            className="btn btn-xs sm:btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl font-bold px-3.5 shrink-0 cursor-pointer"
-          >
-            Masuk dengan Google
-          </button>
         </section>
+      )}
+
+      {/* 9. Due Items Reminder Modal on Home open (once per session) */}
+      {showDueModal && dueSummary.targets.length > 0 && (
+        <dialog className="modal modal-open modal-middle" open>
+          <div className="modal-box bg-base-100 border border-base-300 p-4 sm:p-5 w-[calc(100%-2rem)] max-w-sm mx-auto space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-12 h-12 rounded-xl overflow-hidden bg-base-200 border border-base-300 shrink-0 flex items-center justify-center">
+                  {homeStickerUrl ? (
+                    <img
+                      src={homeStickerUrl}
+                      alt="Pengingat jatuh tempo"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Sparkles className="w-6 h-6 text-primary" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold leading-tight m-0">Jatuh Tempo Hari Ini</h3>
+                  <p className="text-xs text-base-content/65 mt-0.5 mb-0">
+                    Ada{' '}
+                    <span className="font-mono font-semibold text-base-content tabular-nums">
+                      {dueSummary.totalDue}
+                    </span>{' '}
+                    kartu yang perlu diulang
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDueModal(false)}
+                className="btn btn-ghost btn-square btn-xs shrink-0"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-box bg-base-200 border border-base-300 divide-y divide-base-300 overflow-hidden max-h-60 overflow-y-auto">
+              {dueSummary.targets.slice(0, 6).map((t) => (
+                <div key={t.to} className="px-3 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate m-0">{t.label}</p>
+                    <p className="text-[11px] font-mono tabular-nums text-error font-medium m-0">
+                      {t.dueCount} kartu jatuh tempo
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDueModal(false)
+                      navigate(t.to)
+                    }}
+                    className="btn btn-primary btn-xs shrink-0"
+                  >
+                    Kerjakan
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowDueModal(false)}
+                className="btn btn-outline border-base-300 btn-sm"
+              >
+                Nanti Saja
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDueModal(false)
+                  navigate(dueSummary.targets[0].to)
+                }}
+                className="btn btn-primary btn-sm gap-1"
+              >
+                Kerjakan <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <div className="modal-backdrop bg-black/50" onClick={() => setShowDueModal(false)} />
+        </dialog>
       )}
     </motion.div>
   )

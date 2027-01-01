@@ -79,3 +79,26 @@ export function getAdminMeaningSize(text?: string | null): string {
   if (n <= 40) return 'text-sm sm:text-base'
   return 'text-xs sm:text-sm'
 }
+
+/**
+ * Adaptive Japanese Kanji/phrase text size on Kanji choice quiz and flashcard front
+ * so longer expressions (e.g. お願いします) shrink to stay on a single line instead of wrapping awkwardly.
+ */
+export function getKanjiDisplaySize(text?: string | null): string {
+  const n = len(text)
+  if (n <= 2) return 'text-6xl sm:text-8xl'
+  if (n <= 4) return 'text-5xl sm:text-7xl'
+  if (n <= 6) return 'text-4xl sm:text-6xl'
+  if (n <= 9) return 'text-2xl sm:text-5xl'
+  return 'text-xl sm:text-3xl'
+}
+
+/**
+ * Adaptive Kanji option text size inside multiple-choice buttons.
+ */
+export function getKanjiOptionSize(text?: string | null): string {
+  const n = len(text)
+  if (n <= 3) return 'text-2xl sm:text-3xl'
+  if (n <= 6) return 'text-lg sm:text-2xl'
+  return 'text-base sm:text-xl'
+}

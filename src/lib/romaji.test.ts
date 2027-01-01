@@ -35,8 +35,8 @@ describe('norm', () => {
     expect(norm('kicchin')).toBe('kitchin')
     expect(norm('kitchin')).toBe('kitchin')
   })
-  it('wo dan o dianggap sama', () => {
-    expect(norm('wo')).toBe('o')
+  it('wo dan o dibedakan agar を/ヲ harus diisi wo', () => {
+    expect(norm('wo')).toBe('wo')
     expect(norm('o')).toBe('o')
   })
 })

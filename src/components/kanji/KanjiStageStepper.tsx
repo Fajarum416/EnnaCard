@@ -10,7 +10,7 @@ interface KanjiStageStepperProps {
 }
 
 const STAGE_META: Record<KanjiQuizStage, { title: string; short: string }> = {
-  match: { title: 'Cocokkan Visual', short: 'Cocokkan' },
+  match: { title: 'Pencocokan', short: 'Cocokkan' },
   choice: { title: 'Pilihan Ganda', short: 'Pilihan' },
   compound: { title: 'Rangkai Kanji', short: 'Rangkai' },
 }
@@ -22,57 +22,59 @@ export function KanjiStageStepper({
   overallProgress,
   accuracy,
 }: KanjiStageStepperProps) {
-  const activeIdx = stages.indexOf(activeStage)
+  const activeIdx = Math.max(0, stages.indexOf(activeStage))
   const clampedProgress = Math.max(0, Math.min(1, overallProgress))
+  const totalStages = Math.max(1, stages.length)
 
   return (
-    <div className="bg-panel border border-line rounded-2xl p-3 sm:p-4 space-y-2.5 shadow-xs">
-      <div className="flex items-center justify-between gap-2">
-        {/* Stage Pills */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar min-w-0">
+    <div className="card bg-base-100 border border-base-300">
+      <div className="card-body p-2.5 sm:p-3 gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full bg-primary text-primary-content px-4 py-2 text-xs sm:text-sm font-bold leading-none">
+            <span className="truncate">{STAGE_META[activeStage].title}</span>
+            <span className="font-mono tabular-nums opacity-90 shrink-0">
+              {activeIdx + 1}/{totalStages}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="rounded-full bg-base-200 border border-base-300 px-3 py-2 text-xs sm:text-sm font-semibold font-mono tabular-nums leading-none">
+              {stageProgressLabel}
+            </span>
+            <span className="hidden sm:inline-flex rounded-full bg-primary/10 border border-primary/20 text-primary px-3 py-2 text-xs sm:text-sm font-semibold font-mono tabular-nums leading-none">
+              Akurasi {accuracy}%
+            </span>
+          </div>
+        </div>
+
+        {/* 3-Segment Horizontal Progress Bar */}
+        <div className="grid gap-2 px-0.5 w-full" style={{ gridTemplateColumns: `repeat(${totalStages}, minmax(0, 1fr))` }}>
           {stages.map((st, idx) => {
             const isDone = idx < activeIdx
-            const isCurrent = st === activeStage
+            const isCurrent = idx === activeIdx
+            const segStart = idx / totalStages
+            const segSpan = 1 / totalStages
+            const localPct = isDone
+              ? 100
+              : isCurrent
+                ? Math.max(12, Math.min(100, Math.round(((clampedProgress - segStart) / segSpan) * 100)))
+                : 0
+
             return (
               <div
                 key={st}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition-colors ${
-                  isCurrent
-                    ? 'bg-accent text-white shadow-xs'
-                    : isDone
-                      ? 'bg-success/15 text-success border border-success/30'
-                      : 'bg-pill text-muted border border-line/70'
-                }`}
+                className="h-2 rounded-full bg-base-200 overflow-hidden"
               >
-                <span className="tabular-nums">
-                  {isDone ? '✓' : `${idx + 1}.`}
-                </span>
-                <span className="sm:hidden">{STAGE_META[st].short}</span>
-                <span className="hidden sm:inline">{STAGE_META[st].title}</span>
+                <motion.div
+                  className={`h-full rounded-full ${isDone ? 'bg-success' : 'bg-primary'}`}
+                  initial={false}
+                  animate={{ width: `${localPct}%` }}
+                  transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+                />
               </div>
             )
           })}
         </div>
-
-        {/* Right Controls: Progress Count & Accuracy */}
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[11px] sm:text-xs font-bold text-ink tabular-nums bg-pill/70 border border-line px-2 py-1 rounded-lg">
-            {stageProgressLabel}
-          </span>
-          <span className="hidden sm:inline-flex text-xs font-bold text-accent tabular-nums bg-accent/10 border border-accent/20 px-2 py-1 rounded-lg">
-            Akurasi {accuracy}%
-          </span>
-        </div>
-      </div>
-
-      {/* Animated Spring Progress Bar */}
-      <div className="w-full h-2 rounded-full bg-pill overflow-hidden border border-line/50">
-        <motion.div
-          className="h-full rounded-full bg-accent"
-          initial={{ width: 0 }}
-          animate={{ width: `${Math.round(clampedProgress * 100)}%` }}
-          transition={{ type: 'spring', stiffness: 220, damping: 26 }}
-        />
       </div>
     </div>
   )

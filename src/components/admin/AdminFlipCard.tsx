@@ -47,31 +47,28 @@ export function AdminFlipCard({
       draggable={draggable && !disabled}
       onDragStart={draggable && !disabled ? onDragStart : undefined}
       onDragEnd={draggable && !disabled ? onDragEnd : undefined}
-      className={`relative bg-panel rounded-2xl overflow-hidden shadow-xs transition-all flex flex-col ${
+      className={`relative card bg-base-100 rounded-box overflow-hidden shadow-xs transition-all flex flex-col ${
         selected
-          ? 'border-2 border-accent ring-2 ring-accent/20'
-          : 'border border-line hover:border-accent/40'
+          ? 'border-2 border-primary ring-2 ring-primary/20'
+          : 'border border-base-300 hover:border-primary/40'
       } ${isDragging ? 'opacity-45 scale-[0.98]' : ''} ${
         draggable && !disabled ? 'cursor-grab active:cursor-grabbing' : ''
       }`}
     >
       {/* Multi-select checkbox badge */}
       {selectable && !disabled && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggleSelect?.()
-          }}
-          aria-label={selected ? 'Batal pilih kartu' : 'Pilih kartu'}
-          className={`absolute top-2 right-2 z-20 w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold cursor-pointer transition-colors ${
-            selected
-              ? 'bg-accent border-accent text-white shadow-xs'
-              : 'bg-panel/90 border-line text-transparent hover:border-accent'
-          }`}
+        <label
+          onClick={(e) => e.stopPropagation()}
+          className="absolute top-2 right-2 z-20 cursor-pointer flex items-center"
         >
-          ✓
-        </button>
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={() => onToggleSelect?.()}
+            aria-label={selected ? 'Batal pilih kartu' : 'Pilih kartu'}
+            className="checkbox checkbox-xs checkbox-primary bg-base-100"
+          />
+        </label>
       )}
 
       {/* Clickable 3D Flip Body */}
@@ -85,21 +82,26 @@ export function AdminFlipCard({
           }
         }}
         aria-pressed={selectable ? selected : flipped}
-        className={`relative w-full ${heightClass} text-left cursor-pointer select-none bg-transparent border-0 p-0 [perspective:1200px] focus:outline-none`}
+        className={`relative w-full ${heightClass} text-left cursor-pointer select-none bg-transparent border-0 p-0 flip-3d-scene-lg focus:outline-none`}
       >
         <div
-          className={`relative w-full h-full transition-transform duration-500 [transform-style:preserve-3d] ${
-            flipped ? '[transform:rotateY(180deg)]' : ''
+          className={`relative w-full h-full transition-transform duration-500 flip-3d-inner ${
+            flipped ? 'is-flipped' : ''
           }`}
         >
           {/* Front Face */}
-          <div className="absolute inset-0 [backface-visibility:hidden] p-3.5 flex flex-col justify-between bg-panel">
+          <div
+            aria-hidden={flipped}
+            className={`absolute inset-0 flip-3d-face p-3.5 flex flex-col justify-between bg-base-100 ${
+              flipped ? 'flip-3d-face-hidden' : ''
+            }`}
+          >
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center text-center overflow-hidden">
               {front}
             </div>
-            <div className="flex items-center justify-between gap-1 text-[10px] text-muted/80 pt-1">
+            <div className="flex items-center justify-between gap-1 text-[10px] text-base-content/55 pt-1">
               {draggable && !disabled ? (
-                <span className="inline-flex items-center gap-0.5 text-muted/65" title="Tarik kartu ini ke Bab tujuan">
+                <span className="inline-flex items-center gap-0.5 text-base-content/50" title="Tarik kartu ini ke Bab tujuan">
                   <svg className="w-3 h-3" viewBox="0 0 24 24" fill="currentColor">
                     <circle cx="9" cy="6" r="1.5" />
                     <circle cx="15" cy="6" r="1.5" />
@@ -123,11 +125,16 @@ export function AdminFlipCard({
           </div>
 
           {/* Back Face */}
-          <div className="absolute inset-0 [backface-visibility:hidden] [transform:rotateY(180deg)] p-3.5 flex flex-col justify-between bg-bg/40">
+          <div
+            aria-hidden={!flipped}
+            className={`absolute inset-0 flip-3d-face-back p-3.5 flex flex-col justify-between bg-base-200/50 ${
+              !flipped ? 'flip-3d-face-hidden' : ''
+            }`}
+          >
             <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center justify-center text-center">
               {back}
             </div>
-            <div className="flex items-center justify-end gap-1 text-[10px] text-muted/80 pt-1">
+            <div className="flex items-center justify-end gap-1 text-[10px] text-base-content/55 pt-1">
               <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
               </svg>
@@ -138,14 +145,14 @@ export function AdminFlipCard({
       </button>
 
       {/* Static Footer Bar (does not flip) */}
-      <div className="border-t border-line bg-bg/40 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+      <div className="border-t border-base-300 bg-base-200/50 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0 flex items-center gap-1 flex-wrap">{footerLeft}</div>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             disabled={disabled}
             onClick={onEdit}
-            className="btn btn-ghost btn-xs text-xs font-semibold text-ink hover:text-accent"
+            className="btn btn-ghost btn-xs text-xs font-semibold text-base-content hover:text-primary"
           >
             Edit
           </button>

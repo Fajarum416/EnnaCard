@@ -1,12 +1,15 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
+import { CheckCircle2, Clock } from 'lucide-react'
 import type { NextDueInfo } from '../lib/fsrsReminder'
+import { SessionXpBadge } from './SessionXpBadge'
 
 interface FlashcardSessionCompleteProps {
   chapterTitle: string
   sessionCorrect: number
   sessionIncorrect: number
   nextDue: NextDueInfo | null
+  xpModule?: 'vocab' | 'kanji'
   backTo: string
   backLabel?: string
   onStartFreePractice: () => void
@@ -18,6 +21,7 @@ export function FlashcardSessionComplete({
   sessionCorrect,
   sessionIncorrect,
   nextDue,
+  xpModule,
   backTo,
   backLabel = 'Kembali ke Daftar Bab',
   onStartFreePractice,
@@ -29,96 +33,84 @@ export function FlashcardSessionComplete({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 16, scale: 0.98 }}
+      initial={{ opacity: 0, y: 12, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-      className="bg-panel border border-line rounded-2xl p-4 sm:p-6 space-y-5 shadow-sm"
+      className="card bg-base-100 border border-base-300"
     >
-      <div className="text-center space-y-1.5">
-        <motion.div
-          initial={{ scale: 0.5, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.05 }}
-          className="text-3xl sm:text-4xl"
-        >
-          {hasReviewed ? '🎉' : '✅'}
-        </motion.div>
-        <h2 className="text-lg sm:text-xl font-bold text-ink">
-          {hasReviewed ? 'Sesi Flashcard Selesai!' : 'Semua Kartu Sudah Tuntas!'}
-        </h2>
-        <p className="text-xs sm:text-sm text-muted max-w-md mx-auto">
-          {hasReviewed
-            ? `Anda telah menuntaskan seluruh kartu jatuh tempo pada ${chapterTitle}.`
-            : `Tidak ada kartu jatuh tempo saat ini untuk ${chapterTitle}.`}
-        </p>
-      </div>
-
-      {hasReviewed && (
-        <div className="stats stats-horizontal shadow w-full grid grid-cols-3 bg-pill/40 border border-line rounded-xl overflow-hidden">
-          <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-            <div className="stat-title text-muted text-[10px] sm:text-[11px]">Ingat</div>
-            <div className="stat-value text-success text-lg sm:text-2xl font-black tabular-nums">
-              {sessionCorrect}
-            </div>
-          </div>
-          <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-            <div className="stat-title text-muted text-[10px] sm:text-[11px]">Lupa</div>
-            <div className="stat-value text-error text-lg sm:text-2xl font-black tabular-nums">
-              {sessionIncorrect}
-            </div>
-          </div>
-          <div className="stat py-2 px-2 sm:py-2.5 sm:px-4 text-center min-w-0">
-            <div className="stat-title text-muted text-[10px] sm:text-[11px]">Akurasi</div>
-            <div className="stat-value text-accent text-lg sm:text-2xl font-black tabular-nums">
-              {accuracy}%
-            </div>
-          </div>
+      <div className="card-body p-5 sm:p-6 gap-4">
+        <div className="text-center space-y-1.5">
+          <CheckCircle2 className="w-10 h-10 text-success mx-auto" />
+          <h2 className="text-lg sm:text-xl font-bold text-base-content m-0">
+            {hasReviewed ? 'Sesi Flashcard Selesai!' : 'Semua Kartu Sudah Tuntas!'}
+          </h2>
+          <p className="text-xs sm:text-sm text-base-content/65 max-w-md mx-auto m-0">
+            {hasReviewed
+              ? `Anda telah menuntaskan seluruh kartu jatuh tempo pada ${chapterTitle}.`
+              : `Tidak ada kartu jatuh tempo saat ini untuk ${chapterTitle}.`}
+          </p>
         </div>
-      )}
 
-      {nextDue && (
-        <div className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-accent/10 border border-accent/25 text-xs sm:text-sm text-ink">
-          <svg
-            className="w-4 h-4 text-accent shrink-0"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+        {hasReviewed && (
+          <div className="stats stats-horizontal bg-base-200 border border-base-300 w-full">
+            <div className="stat py-2.5 px-2 text-center">
+              <div className="stat-title text-[10px] sm:text-[11px]">Ingat</div>
+              <div className="stat-value text-success text-lg sm:text-2xl font-mono tabular-nums">
+                {sessionCorrect}
+              </div>
+            </div>
+            <div className="stat py-2.5 px-2 text-center">
+              <div className="stat-title text-[10px] sm:text-[11px]">Lupa</div>
+              <div className="stat-value text-error text-lg sm:text-2xl font-mono tabular-nums">
+                {sessionIncorrect}
+              </div>
+            </div>
+            <div className="stat py-2.5 px-2 text-center">
+              <div className="stat-title text-[10px] sm:text-[11px]">Akurasi</div>
+              <div className="stat-value text-primary text-lg sm:text-2xl font-mono tabular-nums">
+                {accuracy}%
+              </div>
+            </div>
+          </div>
+        )}
+
+        {hasReviewed && xpModule && (
+          <SessionXpBadge
+            module={xpModule}
+            totalCards={totalReviewed}
+            correctCards={sessionCorrect}
+            isFlashcard
+          />
+        )}
+
+        {nextDue && (
+          <div className="flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-primary/10 border border-primary/25 text-xs text-base-content">
+            <Clock className="w-4 h-4 text-primary shrink-0" />
+            <span>
+              Review berikutnya dijadwalkan dalam <strong className="text-primary font-mono">{nextDue.label}</strong>
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+          <button
+            type="button"
+            onClick={onStartFreePractice}
+            className="btn btn-primary btn-sm"
           >
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-          <span>
-            Review berikutnya dijadwalkan dalam <strong className="text-accent">{nextDue.label}</strong>
-          </span>
+            Latihan Bebas (Ulangi Semua)
+          </button>
+          <button
+            type="button"
+            onClick={onStartQuiz}
+            className="btn btn-outline border-base-300 btn-sm"
+          >
+            Kerjakan Quiz
+          </button>
+          <Link to={backTo} className="btn btn-ghost btn-sm no-underline">
+            {backLabel}
+          </Link>
         </div>
-      )}
-
-      <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
-        <button
-          type="button"
-          onClick={onStartFreePractice}
-          className="px-4 py-2.5 rounded-xl bg-accent hover:bg-accent/90 text-white font-semibold text-xs sm:text-sm cursor-pointer transition-colors"
-        >
-          Latihan Bebas (Ulangi Semua)
-        </button>
-
-        <button
-          type="button"
-          onClick={onStartQuiz}
-          className="px-4 py-2.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-semibold text-xs sm:text-sm cursor-pointer transition-colors"
-        >
-          Kerjakan Quiz
-        </button>
-
-        <Link
-          to={backTo}
-          className="px-4 py-2.5 rounded-xl bg-panel hover:bg-pill border border-line text-muted hover:text-ink font-semibold text-xs sm:text-sm text-center no-underline transition-colors"
-        >
-          {backLabel}
-        </Link>
       </div>
     </motion.div>
   )

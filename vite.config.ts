@@ -92,6 +92,20 @@ export default defineConfig({
               },
             },
           },
+          {
+            urlPattern: /\/storage\/v1\/object\/public\/stickers\/.*/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'stickers-cache',
+              expiration: {
+                maxEntries: 200,
+                maxAgeSeconds: 60 * 60 * 24 * 90, // 90 hari
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
         ],
       },
     }),

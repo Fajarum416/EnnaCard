@@ -1,7 +1,11 @@
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
+import { CheckCircle2, Lock } from 'lucide-react'
 import { SlidingTabs } from '../../components/Segmented'
+import { useDailyXpStatus } from '../../hooks/useDailyXpStatus'
+import { computeSessionXp } from '../../lib/leaderboard'
 import { getDefaultVocabLevel, isGuestChapterUnlocked } from '../../lib/learningPreferences'
+import { isDue } from '../../lib/srs'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
 import { useVocabStore } from '../../store/useVocabStore'
@@ -12,157 +16,165 @@ interface VocabHomeProps {
 
 export default function VocabHome({ onLogin }: VocabHomeProps) {
   const user = useAuth((s) => s.user)
+  const role = useAuth((s) => s.role)
   const profile = useAuth((s) => s.profile)
+  void role
   const [searchParams, setSearchParams] = useSearchParams()
   const rawLevel = searchParams.get('level')?.toLowerCase()
   const level: 'n5' | 'n4' =
     rawLevel === 'n4' ? 'n4' : rawLevel === 'n5' ? 'n5' : getDefaultVocabLevel(profile?.learningLevel)
   const setLevel = (next: 'n5' | 'n4') => setSearchParams({ level: next })
   const navigate = useNavigate()
-  const { getChapterStats, showRomajiFront, toggleShowRomajiFront } = useVocabStore()
+  const vocabStats = useVocabStore((s) => s.stats)
+  const getChapterStats = useVocabStore((s) => s.getChapterStats)
   const vocabChapters = useContentStore((s) => s.vocabChapters)
+  const dailyXpStatus = useDailyXpStatus()
 
   const chapters = vocabChapters.filter((c) => c.level === level)
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6">
-      {/* Header & Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 border-b border-line pb-3 sm:pb-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-ink tracking-tight">
-            Flashcard Kosakata
+    <div className="space-y-3.5">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-base-content m-0">
+            Kosakata JLPT
           </h1>
-          <p className="text-xs sm:text-sm md:text-base text-muted mt-1">
-            Pilih level JLPT dan bab kosakata untuk mulai menghafal dengan metode flashcard.
+          <p className="text-[11px] sm:text-xs text-base-content/60 truncate m-0">
+            Flashcard 3D FSRS &amp; kuis pilihan ganda
           </p>
         </div>
 
-        {/* Level Switcher (N5 / N4) */}
         <SlidingTabs
           ariaLabel="Pilih Level Kosakata"
           value={level}
           onChange={setLevel}
-          className="inline-flex items-center gap-1.5 sm:gap-2 bg-pill p-1 rounded-xl border border-line self-start sm:self-auto"
-          indicatorClassName="bg-panel rounded-lg shadow-sm"
-          buttonClassName="px-3.5 py-1.5 sm:px-5 sm:py-2 rounded-lg text-xs sm:text-sm font-bold"
-          activeButtonClassName="text-accent"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          size="sm"
           options={[
-            { value: 'n5', label: 'JLPT N5' },
-            { value: 'n4', label: 'JLPT N4' },
+            { value: 'n5', label: 'N5' },
+            { value: 'n4', label: 'N4' },
           ]}
-        />
-      </div>
-
-      {/* Settings bar */}
-      <div className="flex items-center justify-between bg-panel border border-line p-2.5 sm:p-3.5 rounded-xl">
-        <div className="flex items-center gap-2">
-          <span className="text-xs sm:text-sm font-medium text-ink">Tampilkan Romaji di Sisi Depan</span>
-          <span className="text-xs text-muted hidden sm:inline">(Membantu pemula yang belum lancar baca kana)</span>
-        </div>
-        <input
-          type="checkbox"
-          checked={showRomajiFront}
-          onChange={toggleShowRomajiFront}
-          className="toggle toggle-success toggle-sm sm:toggle-md"
         />
       </div>
 
       {/* Chapters Grid */}
       {chapters.length === 0 ? (
-        <div className="bg-panel border border-dashed border-line rounded-2xl p-8 sm:p-12 text-center space-y-2">
-          <div className="text-2xl sm:text-3xl">📚</div>
-          <h2 className="text-base sm:text-lg font-bold text-ink m-0">
+        <div className="card bg-base-100 border border-dashed border-base-300 p-8 text-center space-y-1.5">
+          <h2 className="text-sm sm:text-base font-bold m-0">
             Belum ada bab untuk JLPT {level.toUpperCase()}
           </h2>
-          <p className="text-xs sm:text-sm text-muted max-w-md mx-auto m-0">
-            Bab kosakata pada kategori ini masih kosong. Silakan pilih kategori level lain atau tambahkan bab melalui dashboard admin.
+          <p className="text-xs text-base-content/60 max-w-md mx-auto m-0">
+            Silakan pilih level lain atau tambahkan bab melalui panel admin.
           </p>
         </div>
       ) : (
         <motion.div
           key={level}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+          transition={{ duration: 0.18 }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5"
         >
           {chapters.map((ch) => {
             const stats = getChapterStats(ch.words)
-            const percentLearned = Math.round((stats.learned / ch.words.length) * 100) || 0
+            const masteryPct = ch.words.length > 0 ? Math.round((stats.mastered / ch.words.length) * 100) : 0
+            const dueCount = ch.words.filter((w) => {
+              const s = vocabStats[w.id]
+              return Boolean(s && s.ok + s.no > 0 && isDue(s))
+            }).length
             const unlocked = Boolean(user) || isGuestChapterUnlocked(vocabChapters, level, ch.chapter)
+            const bonusKey = `vocab:${ch.level.toLowerCase()}:${ch.chapter}`
+            const bonusUsedToday = dailyXpStatus?.bonusChaptersToday.includes(bonusKey) ?? false
+            const rewardXp = computeSessionXp('vocab', ch.words.length, ch.words.length, {
+              priorCorrectToday: dailyXpStatus?.todayCorrect ?? 0,
+              priorBonusesToday: dailyXpStatus?.todayBonuses ?? 0,
+              skipBonus: bonusUsedToday,
+            })
+            const isMastered = masteryPct === 100 && ch.words.length > 0
 
             return (
               <div
                 key={ch.chapter}
-                className={`bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm ${
-                  unlocked ? 'hover:border-accent/40' : 'opacity-85'
+                className={`card bg-base-100 border border-base-300 ${
+                  unlocked ? '' : 'opacity-80'
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-1 sm:mb-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="badge badge-soft badge-accent badge-sm font-bold">
-                        Bab {ch.chapter}
+                <div className="card-body p-3.5 justify-between gap-2.5">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-base-content/60">
+                      <span className="font-mono uppercase">
+                        Bab {ch.chapter} · {level}
                       </span>
-                      {!unlocked && (
-                        <span className="badge badge-soft badge-warning badge-xs font-bold">
-                          🔒 Terkunci
-                        </span>
-                      )}
+                      <span>{ch.words.length} kata</span>
                     </div>
-                    <span className="text-[11px] sm:text-xs font-semibold text-muted">
-                      {ch.words.length} Kosakata
-                    </span>
+                    <h2 className="text-sm sm:text-base font-semibold text-base-content m-0">
+                      {ch.title}
+                    </h2>
+                    {ch.description && (
+                      <p className="text-[11px] text-base-content/65 line-clamp-2 m-0">
+                        {ch.description}
+                      </p>
+                    )}
                   </div>
 
-                  <h2 className="text-base sm:text-lg font-bold text-ink group-hover:text-accent transition-colors">
-                    {ch.title}
-                  </h2>
-                  {ch.description && (
-                    <p className="text-xs sm:text-sm text-muted mt-0.5 sm:mt-1 line-clamp-2">
-                      {ch.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Progress & Stats */}
-                <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
-                  {user && (
-                    <>
-                      <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
-                        <span>Dipelajari: {stats.learned}/{ch.words.length}</span>
-                        <span>Akurasi: {stats.accuracy}%</span>
+                  <div className="space-y-2">
+                    {user && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono tabular-nums font-medium truncate">
+                            {masteryPct}% hafal kuat
+                            {dueCount > 0 && (
+                              <span className="text-error font-medium"> · {dueCount} ulang</span>
+                            )}
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums shrink-0 ${
+                              rewardXp === 0
+                                ? 'text-base-content/45 font-medium'
+                                : 'text-primary font-semibold'
+                            }`}
+                          >
+                            {rewardXp === 0 ? '0 XP' : `+${rewardXp} XP`}
+                          </span>
+                        </div>
+                        <progress className="progress progress-primary h-1.5 w-full" value={masteryPct} max={100} />
                       </div>
+                    )}
 
-                      <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
-                        <div
-                          className="bg-accent h-full transition-all duration-300"
-                          style={{ width: `${percentLearned}%` }}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
                     {unlocked ? (
-                      <button
-                        type="button"
-                        onClick={() => navigate(`/vocab/${level}/${ch.chapter}`)}
-                        className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
-                      >
-                        <span>Mulai Belajar</span>
-                        <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                          <polyline points="9 18 15 12 9 6" />
-                        </svg>
-                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/vocab/${level}/${ch.chapter}`)}
+                          className="btn btn-outline border-base-300 btn-sm whitespace-nowrap"
+                        >
+                          Flashcard
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/vocab/${level}/${ch.chapter}?mode=quiz`)}
+                          className={`btn btn-sm whitespace-nowrap tabular-nums gap-1.5 ${
+                            isMastered ? 'btn-soft btn-success' : 'btn-primary'
+                          }`}
+                        >
+                          {isMastered && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                          <span>
+                            {rewardXp > 0
+                              ? `Quiz +${rewardXp} XP`
+                              : isMastered
+                                ? 'Quiz · Selesai'
+                                : 'Quiz'}
+                          </span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onLogin?.()}
-                        className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="btn btn-outline border-base-300 btn-sm btn-block gap-1.5"
                       >
-                        <span>Masuk untuk Membuka</span>
+                        <Lock className="w-3.5 h-3.5" />
+                        Masuk untuk Membuka
                       </button>
                     )}
                   </div>

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { motion } from 'motion/react'
+import { ArrowRight, CheckCircle2 } from 'lucide-react'
 import type { KanjiQuizStage } from '../../lib/kanjiQuiz'
 
 interface KanjiStageTransitionProps {
@@ -11,21 +12,18 @@ interface KanjiStageTransitionProps {
 
 const TRANSITION_INFO: Record<
   KanjiQuizStage,
-  { emoji: string; title: string; subtitle: string }
+  { title: string; subtitle: string }
 > = {
   match: {
-    emoji: '🧩',
     title: 'Cocokkan Visual Kanji',
     subtitle: 'Pasangkan setiap huruf Kanji dengan gambar atau artinya.',
   },
   choice: {
-    emoji: '⚡',
-    title: 'Tahap Berikutnya: Pilihan Ganda',
-    subtitle: 'Uji ingatan cepatmu dengan memilih arti Kanji yang tepat!',
+    title: 'Lanjut ke Pilihan Ganda',
+    subtitle: 'Uji ingatan cepatmu dengan memilih arti & bacaan Kanji yang tepat.',
   },
   compound: {
-    emoji: '🧱',
-    title: 'Tahap Akhir: Rangkai Gabungan Kanji',
+    title: 'Lanjut ke Rangkai Kanji',
     subtitle: 'Susun kepingan Kanji sesuai urutan menjadi kata gabungan yang benar.',
   },
 }
@@ -45,40 +43,29 @@ export function KanjiStageTransition({
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.92, y: 16 }}
+      initial={{ opacity: 0, scale: 0.95, y: 12 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96, y: -12 }}
+      exit={{ opacity: 0, scale: 0.97, y: -8 }}
       transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-      className="bg-panel border-2 border-accent/40 rounded-3xl p-6 sm:p-10 text-center space-y-4 shadow-sm"
+      className="card bg-base-100 border border-base-300"
     >
-      <motion.div
-        initial={{ scale: 0.5, rotate: -10 }}
-        animate={{ scale: 1, rotate: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-        className="text-4xl sm:text-5xl"
-      >
-        {info.emoji}
-      </motion.div>
-
-      <div className="space-y-1">
-        <span className="badge badge-soft badge-primary badge-sm font-bold">
-          Tahap {stageNumber} dari {totalStages}
-        </span>
-        <h2 className="text-lg sm:text-2xl font-extrabold text-ink">
-          {info.title}
-        </h2>
-        <p className="text-xs sm:text-sm text-muted max-w-md mx-auto">
-          {info.subtitle}
-        </p>
+      <div className="card-body p-7 items-center text-center gap-3">
+        <CheckCircle2 className="w-10 h-10 text-success" />
+        <div className="space-y-1">
+          <span className="badge badge-soft badge-primary badge-sm font-semibold">
+            Tahap {stageNumber} dari {totalStages}
+          </span>
+          <h2 className="text-xl font-bold text-base-content m-0 mt-1">
+            {info.title}
+          </h2>
+          <p className="text-xs sm:text-sm text-base-content/65 max-w-md mx-auto m-0">
+            {info.subtitle}
+          </p>
+        </div>
+        <button type="button" onClick={onContinue} className="btn btn-primary btn-sm sm:btn-md gap-1.5 mt-1">
+          Lanjut Sekarang <ArrowRight className="w-3.5 h-3.5" />
+        </button>
       </div>
-
-      <button
-        type="button"
-        onClick={onContinue}
-        className="btn btn-sm bg-accent hover:opacity-90 text-white border-0 rounded-xl px-5 font-bold cursor-pointer"
-      >
-        Lanjut Sekarang →
-      </button>
     </motion.div>
   )
 }

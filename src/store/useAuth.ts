@@ -16,10 +16,56 @@ import { useVocabStore } from './useVocabStore'
 import { useKanjiStore } from './useKanjiStore'
 
 export type Role = 'user' | 'admin'
+export type CardFrameStyle = 'auto' | 'none' | 'primary' | 'sakura' | 'emerald' | 'amber'
+
+export function normalizeCardFrame(raw?: string | null): CardFrameStyle {
+  if (
+    raw === 'none' ||
+    raw === 'primary' ||
+    raw === 'sakura' ||
+    raw === 'emerald' ||
+    raw === 'amber'
+  ) {
+    return raw
+  }
+  return 'auto'
+}
+
+interface LocalAppearanceCache {
+  banner: string | null
+  cardFrame: CardFrameStyle
+  motto: string | null
+}
+
+function readLocalAppearance(uid: string): LocalAppearanceCache | null {
+  try {
+    const raw = localStorage.getItem(`enna_profile_appearance_v1:${uid}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<LocalAppearanceCache>
+    return {
+      banner: typeof parsed.banner === 'string' ? parsed.banner : null,
+      cardFrame: normalizeCardFrame(parsed.cardFrame),
+      motto: typeof parsed.motto === 'string' ? parsed.motto : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeLocalAppearance(uid: string, data: LocalAppearanceCache): void {
+  try {
+    localStorage.setItem(`enna_profile_appearance_v1:${uid}`, JSON.stringify(data))
+  } catch {
+    // Abaikan jika storage penuh / tidak tersedia
+  }
+}
 
 export interface UserProfileMeta {
   displayName: string | null
   avatarUrl: string | null
+  banner: string | null
+  cardFrame: CardFrameStyle
+  motto: string | null
   teacherName: string | null
   learningLevel: LearningLevel
   enabledModules: LearningModule[]
@@ -38,7 +84,13 @@ interface AuthState {
   init: () => () => void
   signIn: () => Promise<void>
   signInWithGoogleIdToken: (token: string, nonce?: string) => Promise<string | null>
-  updateProfile: (input: { fullName?: string; avatarUrl?: string }) => Promise<string | null>
+  updateProfile: (input: {
+    fullName?: string
+    avatarUrl?: string
+    banner?: string | null
+    cardFrame?: CardFrameStyle
+    motto?: string | null
+  }) => Promise<string | null>
   saveLearningPreferences: (input: {
     displayName?: string
     avatarUrl?: string
@@ -104,28 +156,59 @@ export const useAuth = create<AuthState>((set, get) => ({
       }
       void client
         .from('profiles')
-        .select('role, display_name, avatar_url, teacher_name, learning_level, enabled_modules, onboarding_completed')
+        .select('role, display_name, avatar_url, banner, card_frame, motto, teacher_name, learning_level, enabled_modules, onboarding_completed')
         .eq('id', uid)
         .maybeSingle()
         .then(async ({ data, error }) => {
           if (seq !== loadSeq) return
+          const cachedAppearance = readLocalAppearance(uid)
           if (isMissingProfileColumnError(error)) {
-            const legacy = await client
+            const fallback = await client
               .from('profiles')
-              .select('role, display_name, avatar_url')
+              .select('role, display_name, avatar_url, teacher_name, learning_level, enabled_modules, onboarding_completed')
               .eq('id', uid)
               .maybeSingle()
             if (seq !== loadSeq) return
+            if (isMissingProfileColumnError(fallback.error)) {
+              const legacy = await client
+                .from('profiles')
+                .select('role, display_name, avatar_url')
+                .eq('id', uid)
+                .maybeSingle()
+              if (seq !== loadSeq) return
+              set({
+                role: legacy.data?.role === 'admin' ? 'admin' : 'user',
+                profile: legacy.data
+                  ? {
+                      displayName: (legacy.data.display_name as string | null) ?? null,
+                      avatarUrl: (legacy.data.avatar_url as string | null) ?? null,
+                      banner: cachedAppearance?.banner ?? null,
+                      cardFrame: cachedAppearance?.cardFrame ?? 'auto',
+                      motto: cachedAppearance?.motto ?? null,
+                      teacherName: null,
+                      learningLevel: 'beginner',
+                      enabledModules: [...ALL_LEARNING_MODULES],
+                      onboardingCompleted: true,
+                    }
+                  : null,
+                profileLoaded: true,
+              })
+              return
+            }
+
             set({
-              role: legacy.data?.role === 'admin' ? 'admin' : 'user',
-              profile: legacy.data
+              role: fallback.data?.role === 'admin' ? 'admin' : 'user',
+              profile: fallback.data
                 ? {
-                    displayName: (legacy.data.display_name as string | null) ?? null,
-                    avatarUrl: (legacy.data.avatar_url as string | null) ?? null,
-                    teacherName: null,
-                    learningLevel: 'beginner',
-                    enabledModules: [...ALL_LEARNING_MODULES],
-                    onboardingCompleted: true,
+                    displayName: (fallback.data.display_name as string | null) ?? null,
+                    avatarUrl: (fallback.data.avatar_url as string | null) ?? null,
+                    banner: cachedAppearance?.banner ?? null,
+                    cardFrame: cachedAppearance?.cardFrame ?? 'auto',
+                    motto: cachedAppearance?.motto ?? null,
+                    teacherName: (fallback.data.teacher_name as string | null) ?? null,
+                    learningLevel: normalizeLearningLevel(fallback.data.learning_level),
+                    enabledModules: normalizeEnabledModules(fallback.data.enabled_modules),
+                    onboardingCompleted: Boolean(fallback.data.onboarding_completed),
                   }
                 : null,
               profileLoaded: true,
@@ -139,6 +222,9 @@ export const useAuth = create<AuthState>((set, get) => ({
               ? {
                   displayName: (data.display_name as string | null) ?? null,
                   avatarUrl: (data.avatar_url as string | null) ?? null,
+                  banner: (data.banner as string | null) ?? null,
+                  cardFrame: normalizeCardFrame(data.card_frame as string | null),
+                  motto: (data.motto as string | null) ?? null,
                   teacherName: (data.teacher_name as string | null) ?? null,
                   learningLevel: normalizeLearningLevel(data.learning_level),
                   enabledModules: normalizeEnabledModules(data.enabled_modules),
@@ -232,59 +318,113 @@ export const useAuth = create<AuthState>((set, get) => ({
     })
     return error ? error.message : null
   },
-  updateProfile: async ({ fullName, avatarUrl }) => {
+  updateProfile: async ({ fullName, avatarUrl, banner, cardFrame, motto }) => {
     if (!supabase) return 'Supabase belum dikonfigurasi'
     const currentUser = get().user
     if (!currentUser) return 'Sesi login tidak ditemukan'
 
+    const { data: sessionData } = await supabase.auth.getSession()
+    if (!sessionData.session?.access_token) {
+      const { data: refreshed } = await supabase.auth.refreshSession()
+      if (!refreshed.session?.access_token) {
+        return 'Sesi login sudah berakhir. Silakan keluar lalu masuk kembali.'
+      }
+    }
+
     const trimmedName = fullName?.trim()
     const trimmedAvatar = avatarUrl?.trim()
     const isDataUrlAvatar = Boolean(trimmedAvatar?.startsWith('data:'))
+    const hasBanner = banner !== undefined
+    const hasCardFrame = cardFrame !== undefined
+    const hasMotto = motto !== undefined
+    const cleanBanner = hasBanner ? (banner?.trim() || null) : undefined
+    const cleanFrame = hasCardFrame ? normalizeCardFrame(cardFrame) : undefined
+    const cleanMotto = hasMotto ? (motto?.trim().slice(0, 60) || null) : undefined
 
-    // JANGAN PERNAH menyimpan Base64 Data URL ke `auth.users.user_metadata` karena akan masuk ke JWT header
-    // dan dapat menyebabkan HTTP 431 Request Header Fields Too Large di seluruh API Supabase.
-    const metadataUpdate: Record<string, string | null> = {}
-    if (trimmedName) metadataUpdate.full_name = trimmedName
-    if (trimmedAvatar) {
-      if (!isDataUrlAvatar) {
-        metadataUpdate.avatar_url = trimmedAvatar
-      } else if (String(currentUser.user_metadata?.avatar_url ?? '').startsWith('data:')) {
-        metadataUpdate.avatar_url = null
-      }
-    }
-
-    if (Object.keys(metadataUpdate).length > 0) {
-      const { data, error } = await supabase.auth.updateUser({
-        data: metadataUpdate,
-      })
-      if (error) return error.message
-      if (data.user) {
-        set({ user: data.user })
-      }
-    }
-
-    const profileUpdate: Record<string, string> = {}
+    const profileUpdate: Record<string, string | null> = {}
     if (trimmedName) profileUpdate.display_name = trimmedName
     if (trimmedAvatar) profileUpdate.avatar_url = trimmedAvatar
+    if (hasBanner) profileUpdate.banner = cleanBanner ?? null
+    if (hasCardFrame && cleanFrame) profileUpdate.card_frame = cleanFrame
+    if (hasMotto) profileUpdate.motto = cleanMotto ?? null
 
+    // Simpan ke tabel utama `public.profiles` terlebih dahulu (sumber utama Navbar, Profil, Leaderboard & Admin)
     if (Object.keys(profileUpdate).length > 0) {
-      const { error: profErr } = await supabase
+      const { data: updatedRow, error: profErr } = await supabase
         .from('profiles')
         .update(profileUpdate)
         .eq('id', currentUser.id)
-      if (profErr) return profErr.message
+        .select('id')
+        .maybeSingle()
+
+      if (profErr && isMissingProfileColumnError(profErr)) {
+        // Fallback jika migrasi SQL 20261230000000_profile_customization.sql belum dijalankan di Supabase
+        const coreUpdate: Record<string, string> = {}
+        if (trimmedName) coreUpdate.display_name = trimmedName
+        if (trimmedAvatar) coreUpdate.avatar_url = trimmedAvatar
+        if (Object.keys(coreUpdate).length > 0) {
+          const { error: coreErr } = await supabase
+            .from('profiles')
+            .update(coreUpdate)
+            .eq('id', currentUser.id)
+          if (coreErr) return coreErr.message
+        }
+      } else if (profErr) {
+        return profErr.message
+      } else if (!updatedRow) {
+        return 'Data profil tidak ditemukan. Silakan keluar lalu masuk kembali.'
+      }
 
       const prevProfile = get().profile
+      const nextBanner = hasBanner ? (cleanBanner ?? null) : (prevProfile?.banner ?? null)
+      const nextFrame = hasCardFrame && cleanFrame ? cleanFrame : (prevProfile?.cardFrame ?? 'auto')
+      const nextMotto = hasMotto ? (cleanMotto ?? null) : (prevProfile?.motto ?? null)
+
+      writeLocalAppearance(currentUser.id, {
+        banner: nextBanner,
+        cardFrame: nextFrame,
+        motto: nextMotto,
+      })
+
       set({
         profile: {
           displayName: trimmedName ?? prevProfile?.displayName ?? null,
           avatarUrl: trimmedAvatar ?? prevProfile?.avatarUrl ?? null,
+          banner: nextBanner,
+          cardFrame: nextFrame,
+          motto: nextMotto,
           teacherName: prevProfile?.teacherName ?? null,
           learningLevel: prevProfile?.learningLevel ?? 'beginner',
           enabledModules: prevProfile?.enabledModules ?? [...ALL_LEARNING_MODULES],
           onboardingCompleted: prevProfile?.onboardingCompleted ?? true,
         },
+        profileLoaded: true,
       })
+    }
+
+    // JANGAN PERNAH menyimpan Base64 Data URL ke `auth.users.user_metadata` karena akan masuk ke JWT header
+    // dan dapat menyebabkan HTTP 431 Request Header Fields Too Large di seluruh API Supabase.
+    const currentMetaName = String(currentUser.user_metadata?.full_name ?? '').trim()
+    const currentMetaAvatar = String(currentUser.user_metadata?.avatar_url ?? '').trim()
+    const metadataUpdate: Record<string, string | null> = {}
+    if (trimmedName && trimmedName !== currentMetaName) {
+      metadataUpdate.full_name = trimmedName
+    }
+    if (trimmedAvatar) {
+      if (!isDataUrlAvatar && trimmedAvatar !== currentMetaAvatar) {
+        metadataUpdate.avatar_url = trimmedAvatar
+      } else if (isDataUrlAvatar && currentMetaAvatar.startsWith('data:')) {
+        metadataUpdate.avatar_url = null
+      }
+    }
+
+    if (Object.keys(metadataUpdate).length > 0) {
+      const { data, error: metaErr } = await supabase.auth.updateUser({
+        data: metadataUpdate,
+      })
+      if (!metaErr && data.user) {
+        set({ user: data.user })
+      }
     }
 
     return null
@@ -300,6 +440,14 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (!supabase) return 'Supabase belum dikonfigurasi'
     const currentUser = get().user
     if (!currentUser) return 'Sesi login tidak ditemukan'
+
+    const { data: sessionData } = await supabase.auth.getSession()
+    if (!sessionData.session?.access_token) {
+      const { data: refreshed } = await supabase.auth.refreshSession()
+      if (!refreshed.session?.access_token) {
+        return 'Sesi login sudah berakhir. Silakan keluar lalu masuk kembali.'
+      }
+    }
 
     const safeModules = normalizeEnabledModules(enabledModules)
     const cleanTeacher = teacherName?.trim() || null
@@ -348,6 +496,9 @@ export const useAuth = create<AuthState>((set, get) => ({
       profile: {
         displayName: cleanDisplayName ?? prevProfile?.displayName ?? null,
         avatarUrl: cleanAvatar ?? prevProfile?.avatarUrl ?? null,
+        banner: prevProfile?.banner ?? null,
+        cardFrame: prevProfile?.cardFrame ?? 'auto',
+        motto: prevProfile?.motto ?? null,
         teacherName: cleanTeacher,
         learningLevel,
         enabledModules: safeModules,

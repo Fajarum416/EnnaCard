@@ -4,6 +4,7 @@ import {
   buildCompoundQuestions,
   buildKanjiQuizPlan,
   buildMatchRounds,
+  countKanjiQuizQuestions,
   generateKanjiQuizOptions,
   getKanjiDisplayReading,
   pickKanjiChoiceDirection,
@@ -139,5 +140,54 @@ describe('kanjiQuiz staged engine', () => {
     expect(planOne.stages).toEqual(['choice'])
     expect(planOne.matchRounds).toHaveLength(0)
     expect(planOne.choiceItems).toHaveLength(1)
+  })
+
+  it('countKanjiQuizQuestions matches buildKanjiQuizPlan graded question count 1:1', () => {
+    const countFromPlan = (items: KanjiItem[]) => {
+      const plan = buildKanjiQuizPlan(items, items)
+      const matchTotal = plan.matchRounds.reduce((sum, r) => sum + r.targets.length, 0)
+      return matchTotal + plan.choiceItems.length + plan.compoundQuestions.length
+    }
+
+    // Empty chapter
+    expect(countKanjiQuizQuestions([])).toBe(0)
+
+    // 1 single-char kanji (no match, no compound)
+    const oneSingle = [makeItem('k1', '山', 'Gunung')]
+    expect(countKanjiQuizQuestions(oneSingle)).toBe(1)
+    expect(countKanjiQuizQuestions(oneSingle)).toBe(countFromPlan(oneSingle))
+
+    // 1 compound kanji (no match, +1 compound)
+    const oneCompound = [makeItem('k1', '学生', 'Pelajar')]
+    expect(countKanjiQuizQuestions(oneCompound)).toBe(2)
+    expect(countKanjiQuizQuestions(oneCompound)).toBe(countFromPlan(oneCompound))
+
+    // Single-char only (2 x N)
+    const allSingle = [
+      makeItem('k1', '山', 'Gunung'),
+      makeItem('k2', '川', 'Sungai'),
+      makeItem('k3', '木', 'Pohon'),
+    ]
+    expect(countKanjiQuizQuestions(allSingle)).toBe(6)
+    expect(countKanjiQuizQuestions(allSingle)).toBe(countFromPlan(allSingle))
+
+    // Mixed single + compound (2 x N + compound count)
+    const mixed = [
+      makeItem('k1', '山', 'Gunung'),
+      makeItem('k2', '情報', 'Informasi'),
+      makeItem('k3', '働く', 'Bekerja'),
+      makeItem('k4', '人々', 'Orang-orang'),
+    ]
+    expect(countKanjiQuizQuestions(mixed)).toBe(11)
+    expect(countKanjiQuizQuestions(mixed)).toBe(countFromPlan(mixed))
+
+    // All compound (3 x N)
+    const allCompound = [
+      makeItem('k1', '学生', 'Pelajar'),
+      makeItem('k2', '生活', 'Kehidupan'),
+      makeItem('k3', '先生', 'Guru'),
+    ]
+    expect(countKanjiQuizQuestions(allCompound)).toBe(9)
+    expect(countKanjiQuizQuestions(allCompound)).toBe(countFromPlan(allCompound))
   })
 })

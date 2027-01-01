@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'motion/react'
+import { ArrowLeft, CheckCircle2, RotateCcw, Volume2 } from 'lucide-react'
 import type { Script } from '../data/kana'
 import { buildDeck, buildDueKanaDeck, shuffle, type Card } from '../lib/deck'
 import { accuracy, norm } from '../lib/romaji'
@@ -8,8 +9,17 @@ import { queueSession, recordAnswer } from '../lib/sync'
 import { gradeObjectiveResponse } from '../lib/fsrs'
 import { createResponseTimer } from '../lib/responseTimer'
 import { scheduleFsrsReminderNotification } from '../lib/notifications'
-import { fireQuizConfetti, playCorrectSound, playQuizWinSound, playWrongSound } from '../lib/quizFeedback'
-import { TypeStyleSwitches, scriptTitle } from '../components/TypeStyleSwitches'
+import {
+  fireQuizConfetti,
+  playCorrectSound,
+  playQuizWinSound,
+  playWrongSound,
+  speakJapanese,
+} from '../lib/quizFeedback'
+import { setQuizLeaveGuard } from '../lib/quizNavigationGuard'
+import { SessionXpBadge } from '../components/SessionXpBadge'
+import { scriptTitle } from '../components/TypeStyleSwitches'
+import { ConfirmModal } from '../components/ui/Primitives'
 import { KanjiCorrectOverlay } from '../components/kanji/KanjiCorrectOverlay'
 import { useSelection } from '../store/useSelection'
 
@@ -35,7 +45,16 @@ type Act =
   | { t: 'reset'; q: Card[] }
 
 const init = (q: Card[]): PState => ({
-  q, i: 0, ok: 0, bad: 0, mist: [], wrong: false, rev: false, lock: false, cls: '', value: '',
+  q,
+  i: 0,
+  ok: 0,
+  bad: 0,
+  mist: [],
+  wrong: false,
+  rev: false,
+  lock: false,
+  cls: '',
+  value: '',
 })
 
 const markBad = (s: PState): PState =>
@@ -67,6 +86,7 @@ function makeDeck(script: Script, onlyDue: boolean) {
 }
 
 function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
+  const navigate = useNavigate()
   const [s, dispatch] = useReducer(reducer, undefined, () => init(makeDeck(script, onlyDue)))
   const inputRef = useRef<HTMLInputElement>(null)
   const timer = useRef<number | undefined>(undefined)
@@ -74,12 +94,29 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
   const responseTimerRef = useRef(createResponseTimer())
   const saved = useRef(false)
   const [correctPulseKey, setCorrectPulseKey] = useState(0)
+  const [pendingLeaveTo, setPendingLeaveTo] = useState<string | null>(null)
   const done = s.i >= s.q.length
   const card = s.q[s.i]
+  const inProgress = !done && s.q.length > 0 && (s.i > 0 || s.wrong)
+
+  useEffect(() => {
+    if (!inProgress) {
+      setQuizLeaveGuard(null)
+      return
+    }
+    setQuizLeaveGuard((targetTo) => {
+      setPendingLeaveTo(targetTo)
+      return true
+    })
+    return () => setQuizLeaveGuard(null)
+  }, [inProgress])
 
   useEffect(() => {
     responseTimerRef.current.reset()
-  }, [s.i, s.q])
+    if (!done) {
+      inputRef.current?.focus({ preventScroll: true })
+    }
+  }, [s.i, s.q, done])
 
   useEffect(() => {
     const onVisibility = () => {
@@ -145,13 +182,14 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
     if (done || s.lock) return
     stat(false)
     dispatch({ t: 'reveal' })
+    inputRef.current?.focus({ preventScroll: true })
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (done || s.lock) return
       if (e.ctrlKey || e.metaKey || e.altKey) return
-      if (document.querySelector('dialog[open]')) return
+      if (document.querySelector('dialog[open], dialog.modal-open')) return
 
       const target = e.target as HTMLElement | null
       const inInput = target === inputRef.current
@@ -185,84 +223,19 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
   if (!s.q.length) {
     if (onlyDue) {
       return (
-        <div className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center text-muted">
-          <div className="text-3xl mb-2">🎉</div>
-          <h2 className="text-xl sm:text-2xl font-bold text-ink mb-2">Semua Huruf Jatuh Tempo Selesai!</h2>
-          <p className="mb-5 text-sm sm:text-base max-w-md">
-            Tidak ada huruf {scriptTitle(script)} yang sedang jatuh tempo saat ini. Anda bisa melanjutkan latihan bebas atau kembali ke daftar huruf.
-          </p>
-          <div className="flex justify-center gap-3 flex-wrap">
-            <Link
-              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
-              to={`/practice/${script}`}
-              onClick={() => {
-                const cur = useSelection.getState()
-                if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
-                  cur.useDefault(script)
-                }
-              }}
-            >
-              Mulai Latihan Bebas
-            </Link>
-            <Link
-              className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
-              to={backUrl}
-            >
-              Kembali ke Daftar
-            </Link>
+        <div className="w-full max-w-md mx-auto py-10 text-center space-y-4">
+          <div className="w-12 h-12 rounded-box bg-success/15 text-success flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-6 h-6" />
           </div>
-        </div>
-      )
-    }
-    const word = useSelection.getState().mode === 'word'
-    return (
-      <div className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center text-muted">
-        <p className="mb-5 text-base">
-          {word ? 'Tidak ada kata yang cocok dengan kolom yang dipilih.' : 'Belum ada kolom yang dipilih.'}
-          <br />
-          Pilih kelompok huruf di Daftar {script === 'hiragana' ? 'Hiragana' : 'Katakana'}, atau mulai langsung dengan kolom dasar.
-        </p>
-        <div className="flex justify-center gap-3 flex-wrap">
-          <button
-            type="button"
-            className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm px-[26px] py-3 cursor-pointer inline-block transition-all"
-            onClick={() => {
-              const st = useSelection.getState()
-              st.setScript(script)
-              st.useDefault(script)
-              dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })
-            }}
-          >
-            Gunakan kolom dasar
-          </button>
-          <Link
-            className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm px-[26px] py-3 no-underline cursor-pointer inline-block transition-all"
-            to={backUrl}
-          >
-            Kembali ke Daftar
-          </Link>
-        </div>
-      </div>
-    )
-  }
-
-  if (done) {
-    const remainingDue = onlyDue ? buildDueKanaDeck(script, useSelection.getState().stats) : []
-    return (
-      <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-        className="flex flex-col items-center justify-center py-12 sm:py-20 md:py-48 lg:py-64 text-center"
-      >
-        <h2 className="text-[64px] md:text-[80px] leading-none m-0 font-light">{accuracy(s.ok, s.q.length)}%</h2>
-        <p className="text-muted text-sm md:text-base mt-3 mb-6">
-          {s.ok} benar pada percobaan pertama, {s.bad} salah, {s.q.length} kartu
-        </p>
-        <div className="flex gap-3 justify-center flex-wrap">
-          {onlyDue && remainingDue.length === 0 ? (
+          <div className="space-y-1">
+            <h1 className="text-lg font-bold text-base-content m-0">Semua Jatuh Tempo Selesai</h1>
+            <p className="text-xs text-base-content/65 m-0">
+              Tidak ada huruf {scriptTitle(script)} yang sedang jatuh tempo saat ini.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
             <Link
-              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm md:text-[15px] px-7 py-3 no-underline cursor-pointer inline-block transition-all"
+              className="btn btn-primary btn-sm no-underline"
               to={`/practice/${script}`}
               onClick={() => {
                 const cur = useSelection.getState()
@@ -273,30 +246,140 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
             >
               Latihan Bebas
             </Link>
-          ) : (
-            <button
-              type="button"
-              className="border-0 rounded-full bg-accent hover:opacity-90 text-white font-semibold text-sm md:text-[15px] px-7 py-3 cursor-pointer inline-block transition-all"
-              onClick={() => dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })}
+            <Link
+              className="btn btn-outline border-base-300 btn-sm no-underline"
+              to={backUrl}
             >
-              Mulai Ulang
-            </button>
-          )}
-          {s.mist.length > 0 && (
-            <button
-              type="button"
-              className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm md:text-[15px] px-7 py-3 cursor-pointer inline-block transition-all"
-              onClick={() => dispatch({ t: 'reset', q: shuffle(s.mist) })}
-            >
-              Ulangi yang salah ({s.mist.length})
-            </button>
-          )}
+              Kembali
+            </Link>
+          </div>
+        </div>
+      )
+    }
+    const word = useSelection.getState().mode === 'word'
+    return (
+      <div className="w-full max-w-md mx-auto py-10 text-center space-y-4">
+        <div className="space-y-1">
+          <h1 className="text-lg font-bold text-base-content m-0">Belum Ada Kartu Terpilih</h1>
+          <p className="text-xs text-base-content/65 m-0 leading-relaxed">
+            {word ? 'Tidak ada kata yang cocok dengan kolom yang dipilih.' : 'Belum ada kolom yang dipilih.'}
+            {' '}Pilih baris huruf di Daftar {scriptTitle(script)}, atau mulai dengan baris dasar.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              const st = useSelection.getState()
+              st.setScript(script)
+              st.useDefault(script)
+              dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })
+            }}
+          >
+            Pakai Baris Dasar
+          </button>
           <Link
-            className="border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-semibold text-sm md:text-[15px] px-7 py-3 no-underline cursor-pointer inline-block transition-all"
+            className="btn btn-outline border-base-300 btn-sm no-underline"
             to={backUrl}
           >
-            Kembali ke Daftar
+            Kembali
           </Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (done) {
+    const remainingDue = onlyDue ? buildDueKanaDeck(script, useSelection.getState().stats) : []
+    const acc = accuracy(s.ok, s.q.length)
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+        className="w-full max-w-md mx-auto py-1"
+      >
+        <div className="card bg-base-100 border border-base-300 text-center">
+          <div className="card-body p-4 sm:p-5 gap-3.5">
+            <div className="space-y-0.5">
+              <h1 className="text-lg font-bold text-base-content m-0">Sesi Latihan Selesai</h1>
+              <p className="text-xs text-base-content/60 m-0">
+                {scriptTitle(script)} · {s.q.length} kartu
+              </p>
+            </div>
+
+            <div className="stats stats-horizontal bg-base-200 border border-base-300 w-full">
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Benar</div>
+                <div className="stat-value font-mono text-lg text-success">{s.ok}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Salah</div>
+                <div className="stat-value font-mono text-lg text-error">{s.bad}</div>
+              </div>
+              <div className="stat py-2 px-2 place-items-center">
+                <div className="stat-title text-[10px]">Akurasi</div>
+                <div className="stat-value font-mono text-lg">{acc}%</div>
+              </div>
+            </div>
+
+            <SessionXpBadge module="kana" totalCards={s.q.length} correctCards={s.ok} />
+
+            {s.mist.length > 0 && (
+              <div className="text-left space-y-1.5 border-t border-base-300 pt-2.5">
+                <p className="text-[11px] font-semibold text-base-content m-0">Daftar Kesalahan</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {s.mist.map((m, idx) => (
+                    <span
+                      key={`${m.id}-${idx}`}
+                      className="badge badge-soft badge-error badge-md gap-1.5 py-3"
+                    >
+                      <span className="font-jp font-bold">{m.front}</span>
+                      <span className="font-mono">{m.ans}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
+              {s.mist.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-warning btn-sm"
+                  onClick={() => dispatch({ t: 'reset', q: shuffle(s.mist) })}
+                >
+                  Ulangi Kesalahan
+                </button>
+              )}
+              {onlyDue && remainingDue.length === 0 ? (
+                <Link
+                  className="btn btn-primary btn-sm no-underline"
+                  to={`/practice/${script}`}
+                  onClick={() => {
+                    const cur = useSelection.getState()
+                    if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
+                      cur.useDefault(script)
+                    }
+                  }}
+                >
+                  Latihan Bebas
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm gap-1.5"
+                  onClick={() => dispatch({ t: 'reset', q: makeDeck(script, onlyDue) })}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" /> Ulangi Sesi
+                </button>
+              )}
+              <Link className="btn btn-outline border-base-300 btn-sm no-underline" to={backUrl}>
+                Kembali
+              </Link>
+            </div>
+          </div>
         </div>
       </motion.div>
     )
@@ -304,107 +387,167 @@ function Session({ script, onlyDue }: { script: Script; onlyDue: boolean }) {
 
   const kanaSizeClass =
     card.kind === 'comp'
-      ? 'font-light text-[clamp(110px,16vh,180px)] leading-none'
+      ? 'text-5xl sm:text-6xl font-bold leading-none'
       : card.kind === 'word'
-        ? 'font-medium text-[clamp(74px,11vh,125px)] leading-none'
-        : 'font-light text-[clamp(130px,18vh,210px)] leading-none'
+        ? 'text-4xl sm:text-5xl font-bold leading-none'
+        : 'text-6xl sm:text-7xl font-bold leading-none'
 
   const inpBorderClass =
     s.cls === 'ok'
-      ? 'border-ok shadow-[0_0_0_2px_var(--ok)]'
+      ? 'input-success text-success'
       : s.cls === 'bad'
-        ? 'border-bad shadow-[0_0_0_2px_var(--bad)] animate-[sh_0.3s]'
-        : 'border-line'
+        ? 'input-error text-error animate-[sh_0.3s]'
+        : ''
 
   return (
-    <div className="flex flex-col justify-between p-0 w-full">
+    <div className="w-full max-w-md mx-auto space-y-3">
       <KanjiCorrectOverlay triggerKey={correctPulseKey} />
-      <div className="flex flex-col items-center justify-center gap-2 sm:gap-3 py-10 sm:py-16 md:py-40 lg:py-52 text-center overflow-hidden">
-        <div className="[perspective:1000px] w-full flex justify-center">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={s.i}
-              initial={{ opacity: 0, x: 24, scale: 0.96 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -24, scale: 0.96 }}
-              transition={{ type: 'spring', stiffness: 340, damping: 28 }}
-              className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 [transform-style:preserve-3d] ${
-                s.rev ? '[transform:rotateY(180deg)]' : ''
-              }`}
-            >
-              <div className="[grid-area:stack] [backface-visibility:hidden] flex flex-col items-center justify-center">
-                <div className={`jp ${kanaSizeClass}`}>{card.front}</div>
-              </div>
-              <div className="[grid-area:stack] [backface-visibility:hidden] [transform:rotateY(180deg)] flex flex-col items-center justify-center">
-                <div
-                  className={
-                    card.kind === 'word'
-                      ? 'font-medium text-[clamp(56px,9vh,105px)] text-accent leading-tight'
-                      : 'font-light text-[clamp(110px,16vh,190px)] text-accent leading-none'
-                  }
-                >
-                  {card.ans}
-                </div>
-                {card.note && <div className="text-muted text-base md:text-lg mt-2">{card.note}</div>}
-              </div>
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </div>
-      <div className="grid grid-cols-1 min-[481px]:grid-cols-[1fr_auto] gap-2 sm:gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-6 border-t border-line pt-3 sm:pt-5 md:pt-6 shrink-0 w-full">
-        <div className="order-1 min-[481px]:order-1 flex items-center border border-line rounded-full bg-pill/40 h-[56px] sm:h-[62px] md:h-[68px] px-2 w-full justify-between min-[481px]:col-span-2 md:col-span-1 md:w-auto md:justify-self-start">
-          <div className="flex-1 min-w-0 px-2 py-0.5 text-center md:flex-none md:w-[120px] lg:w-[140px] shrink-0">
-            <small className="block text-muted text-[11px] font-normal mb-0.5">
-              Akurasi
-            </small>
-            <span className="text-[20px] md:text-[22px] lg:text-[24px] font-normal leading-tight text-ink whitespace-nowrap tabular-nums">{accuracy(s.ok, s.i)}%</span>
-          </div>
-          <div className="flex-1 min-w-0 px-2 py-0.5 text-center border-l border-line md:flex-none md:w-[120px] lg:w-[140px] shrink-0">
-            <small className="block text-muted text-[11px] font-normal mb-0.5">
-              Tersisa
-            </small>
-            <span className="text-[20px] md:text-[22px] lg:text-[24px] font-normal leading-tight text-ink whitespace-nowrap tabular-nums">{s.q.length - s.i}</span>
-          </div>
-          <div className="flex-1 min-w-0 px-2 py-0.5 text-center border-l border-line md:flex-none md:w-[120px] lg:w-[140px] shrink-0">
-            <small className="block text-muted text-[11px] font-normal mb-0.5">
-              Salah
-            </small>
-            <span className="text-[20px] md:text-[22px] lg:text-[24px] font-normal leading-tight text-ink whitespace-nowrap tabular-nums">
-              {s.bad} / {s.q.length}
+
+      {/* Top Live Bar */}
+      <div className="space-y-1.5">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => (inProgress ? setPendingLeaveTo(backUrl) : navigate(backUrl))}
+            className="btn btn-outline border-base-300 btn-square btn-sm shrink-0"
+            aria-label="Kembali"
+            title="Kembali"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <progress
+            className="progress progress-primary flex-1 h-2"
+            value={s.i}
+            max={Math.max(1, s.q.length)}
+          />
+          <div className="flex items-center gap-1.5 font-mono tabular-nums shrink-0">
+            <span className="badge badge-soft badge-success badge-sm font-semibold">✓ {s.ok}</span>
+            <span className="badge badge-soft badge-error badge-sm font-semibold">✕ {s.bad}</span>
+            <span className="badge badge-outline border-base-300 text-base-content/75 badge-sm">
+              {s.q.length - s.i}
             </span>
           </div>
         </div>
-        <input
-          ref={inputRef}
-          className={`order-3 min-[481px]:order-2 w-full min-w-0 h-[54px] sm:h-[62px] text-[19px] px-4 md:w-[300px] lg:w-[400px] xl:w-[460px] md:h-[68px] md:text-[21px] md:px-6 md:justify-self-center rounded-full border bg-pill/40 text-ink font-light text-center placeholder:text-muted focus:outline-none focus-visible:outline-none focus:border-white/30 ${inpBorderClass}`}
-          value={s.value}
-          placeholder="ketik romaji"
-          inputMode="text"
-          enterKeyHint="go"
-          autoComplete="off"
-          autoCapitalize="off"
-          autoCorrect="off"
-          spellCheck={false}
-          aria-label="Ketik romaji"
-          onChange={(e) => {
-            if (s.lock) return
-            dispatch({ t: 'type', v: e.target.value })
-            check(e.target.value, false)
-          }}
-        />
-        <div className="order-2 min-[481px]:order-3 flex flex-col items-center justify-center text-center md:justify-self-end">
-          <button
-            type="button"
-            className="w-full min-[481px]:w-auto h-[46px] px-7 md:px-8 text-[15px] whitespace-nowrap border-0 rounded-full bg-pill hover:bg-pill-on text-ink font-medium cursor-pointer inline-flex items-center justify-center transition-all"
-            onClick={reveal}
-          >
-            Lihat Jawaban
-          </button>
-          <small className="hidden md:block text-muted text-[11px] mt-1.5">
-            Tekan “Spasi” untuk melihat jawaban
-          </small>
+      </div>
+
+      {/* Main Practice Card */}
+      <div className="card bg-base-100 border border-base-300 text-center">
+        <div className="card-body px-5 py-6 sm:px-7 sm:py-8 gap-6">
+          <div className="flex items-center justify-between text-[11px] text-base-content/60">
+            <div>
+              {onlyDue && (
+                <span className="badge badge-soft badge-warning badge-xs font-semibold">
+                  Ulang Jatuh Tempo
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => speakJapanese(card.front, 0)}
+              className="btn btn-ghost btn-square btn-xs"
+              aria-label="Dengarkan pelafalan Jepang"
+              title="Dengarkan pelafalan Jepang"
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flip-3d-scene w-full flex justify-center py-4 sm:py-6">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={s.i}
+                initial={{ opacity: 0, x: 18, scale: 0.97 }}
+                animate={{ opacity: 1, x: 0, scale: 1 }}
+                exit={{ opacity: 0, x: -18, scale: 0.97 }}
+                transition={{ type: 'spring', stiffness: 340, damping: 28 }}
+              >
+                <div
+                  className={`grid [grid-template-areas:'stack'] place-items-center transition-transform duration-500 flip-3d-inner ${
+                    s.rev ? 'is-flipped' : ''
+                  }`}
+                >
+                  <div
+                    aria-hidden={s.rev}
+                    className={`[grid-area:stack] flip-3d-face flex flex-col items-center justify-center ${
+                      s.rev ? 'flip-3d-face-hidden' : ''
+                    }`}
+                  >
+                    <p className={`font-jp text-center m-0 ${kanaSizeClass}`}>{card.front}</p>
+                    {card.kind === 'word' && card.note && (
+                      <p className="text-xs text-base-content/65 pt-1 mb-0">Arti: {card.note}</p>
+                    )}
+                  </div>
+                  <div
+                    aria-hidden={!s.rev}
+                    className={`[grid-area:stack] flip-3d-face-back flex flex-col items-center justify-center ${
+                      !s.rev ? 'flip-3d-face-hidden' : ''
+                    }`}
+                  >
+                    <div className="text-4xl sm:text-5xl font-bold font-mono text-primary leading-tight">
+                      {card.ans}
+                    </div>
+                    {card.note && (
+                      <div className="text-base-content/65 text-xs mt-1.5">{card.note}</div>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          <div className="space-y-4">
+            <input
+              ref={inputRef}
+              className={`input input-md w-full text-center text-base font-mono focus:outline-none focus-visible:outline-none focus:border-base-300 focus:shadow-none ${inpBorderClass}`}
+              value={s.value}
+              placeholder="Ketik romaji..."
+              inputMode="text"
+              enterKeyHint="go"
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label="Ketik romaji"
+              onChange={(e) => {
+                if (s.lock) return
+                dispatch({ t: 'type', v: e.target.value })
+                check(e.target.value, false)
+              }}
+            />
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-base-content/45 hidden sm:inline">
+                Otomatis dikoreksi saat mengetik · Spasi: lihat jawaban
+              </span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                className="btn btn-outline border-base-300 btn-sm w-full sm:w-auto px-5"
+                onClick={reveal}
+              >
+                {s.rev ? 'Sembunyikan' : 'Lihat Jawaban'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingLeaveTo)}
+        title="Keluar dari Sesi Latihan?"
+        description={`Sesi latihan ${scriptTitle(script)} masih berjalan (${s.i} dari ${s.q.length} kartu selesai). Yakin ingin keluar sekarang?`}
+        confirmLabel="Ya, Keluar"
+        cancelLabel="Lanjut Latihan"
+        danger
+        onCancel={() => setPendingLeaveTo(null)}
+        onConfirm={() => {
+          const target = pendingLeaveTo
+          setPendingLeaveTo(null)
+          setQuizLeaveGuard(null)
+          if (target) navigate(target)
+        }}
+      />
     </div>
   )
 }
@@ -423,35 +566,10 @@ export default function Practice() {
   }, [script, setScript])
   if (script !== 'hiragana' && script !== 'katakana') return <Navigate to="/" replace />
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-3 sm:gap-5 pt-4 pb-5 mb-2 shrink-0">
-        <h1 className="m-0 mr-1 text-[26px] font-bold">{scriptTitle(script)}</h1>
-        {onlyDue ? (
-          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-accent/10 border border-accent/25 text-xs sm:text-sm">
-            <span className="font-semibold text-accent">Ulang Jatuh Tempo</span>
-            <span className="text-muted">·</span>
-            <Link
-              to={`/practice/${script}`}
-              onClick={() => {
-                const cur = useSelection.getState()
-                if (cur.sel[script].length === 0 && cur.selY[script].length === 0) {
-                  cur.useDefault(script)
-                }
-              }}
-              className="text-muted hover:text-ink underline font-medium"
-            >
-              Latihan Bebas
-            </Link>
-          </div>
-        ) : (
-          <TypeStyleSwitches mode={mode} />
-        )}
-      </div>
-      <Session
-        key={onlyDue ? `${script}-due` : `${script}-${mode}-${comp}`}
-        script={script}
-        onlyDue={onlyDue}
-      />
-    </>
+    <Session
+      key={onlyDue ? `${script}-due` : `${script}-${mode}-${comp}`}
+      script={script}
+      onlyDue={onlyDue}
+    />
   )
 }

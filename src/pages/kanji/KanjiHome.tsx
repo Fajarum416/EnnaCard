@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'motion/react'
+import { CheckCircle2, Download, Lock } from 'lucide-react'
 import { SlidingTabs } from '../../components/Segmented'
 import { type KanjiLevel } from '../../data/kanji'
+import { useDailyXpStatus } from '../../hooks/useDailyXpStatus'
+import { countKanjiQuizQuestions } from '../../lib/kanjiQuiz'
+import { computeSessionXp } from '../../lib/leaderboard'
 import { getDefaultKanjiLevel, isGuestChapterUnlocked } from '../../lib/learningPreferences'
+import { getCachedUrlsSet, isRemoteUrl, prefetchChapterMedia } from '../../lib/mediaCache'
+import { isDue } from '../../lib/srs'
 import { useAuth } from '../../store/useAuth'
 import { useContentStore } from '../../store/useContentStore'
 import { useKanjiStore } from '../../store/useKanjiStore'
-import { getCachedUrlsSet, isRemoteUrl, prefetchChapterMedia } from '../../lib/mediaCache'
 import { showToast } from '../../store/useToast'
 
 interface KanjiHomeProps {
@@ -16,7 +21,9 @@ interface KanjiHomeProps {
 
 export default function KanjiHome({ onLogin }: KanjiHomeProps) {
   const user = useAuth((s) => s.user)
+  const role = useAuth((s) => s.role)
   const profile = useAuth((s) => s.profile)
+  void role
   const [searchParams, setSearchParams] = useSearchParams()
   const rawLevel = searchParams.get('level')?.toLowerCase()
   const level: KanjiLevel =
@@ -29,12 +36,14 @@ export default function KanjiHome({ onLogin }: KanjiHomeProps) {
           : getDefaultKanjiLevel(profile?.learningLevel)
   const setLevel = (next: KanjiLevel) => setSearchParams({ level: next })
   const navigate = useNavigate()
-  const { getChapterStats } = useKanjiStore()
+  const kanjiStats = useKanjiStore((s) => s.stats)
+  const getChapterStats = useKanjiStore((s) => s.getChapterStats)
   const kanjiChapters = useContentStore((s) => s.kanjiChapters)
+  const dailyXpStatus = useDailyXpStatus()
 
   const chapters = useMemo(
     () => kanjiChapters.filter((c) => c.level === level),
-    [kanjiChapters, level]
+    [kanjiChapters, level],
   )
 
   const [cachedUrls, setCachedUrls] = useState<Set<string>>(() => new Set())
@@ -84,31 +93,26 @@ export default function KanjiHome({ onLogin }: KanjiHomeProps) {
   }
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6">
-      {/* Header & Title */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 border-b border-line pb-3 sm:pb-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-ink tracking-tight">
-            Flashcard Kanji
+    <div className="space-y-3.5">
+      {/* Compact Header */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-base-content m-0">
+            Kanji
           </h1>
-          <p className="text-xs sm:text-sm md:text-base text-muted mt-1">
-            Pilih level (JLPT N5, JLPT N4, atau JFT) dan bab Kanji untuk mulai menghafal dengan sistem SRS.
+          <p className="text-[11px] sm:text-xs text-base-content/60 truncate m-0">
+            Ilustrasi mnemonic &amp; kuis 3 tahap
           </p>
         </div>
 
-        {/* Level Switcher (N5 / N4 / JFT) */}
         <SlidingTabs
           ariaLabel="Pilih Level Kanji"
           value={level}
           onChange={setLevel}
-          className="inline-flex items-center gap-1 sm:gap-1.5 bg-pill p-1 rounded-xl border border-line self-start sm:self-auto"
-          indicatorClassName="bg-panel rounded-lg shadow-sm"
-          buttonClassName="px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-lg text-xs sm:text-sm font-bold"
-          activeButtonClassName="text-accent"
-          inactiveButtonClassName="text-muted hover:text-ink"
+          size="sm"
           options={[
-            { value: 'n5', label: 'JLPT N5' },
-            { value: 'n4', label: 'JLPT N4' },
+            { value: 'n5', label: 'N5' },
+            { value: 'n4', label: 'N4' },
             { value: 'jft', label: 'JFT' },
           ]}
         />
@@ -116,134 +120,152 @@ export default function KanjiHome({ onLogin }: KanjiHomeProps) {
 
       {/* Chapters Grid */}
       {chapters.length === 0 ? (
-        <div className="bg-panel border border-dashed border-line rounded-2xl p-8 sm:p-12 text-center space-y-2">
-          <div className="text-2xl sm:text-3xl">🈳</div>
-          <h2 className="text-base sm:text-lg font-bold text-ink m-0">
+        <div className="card bg-base-100 border border-dashed border-base-300 p-8 text-center space-y-1.5">
+          <h2 className="text-sm sm:text-base font-bold m-0">
             Belum ada bab untuk {level === 'jft' ? 'JFT' : `JLPT ${level.toUpperCase()}`}
           </h2>
-          <p className="text-xs sm:text-sm text-muted max-w-md mx-auto m-0">
-            Bab Kanji pada kategori ini masih kosong. Silakan pilih kategori level lain atau tambahkan bab melalui dashboard admin.
+          <p className="text-xs text-base-content/60 max-w-md mx-auto m-0">
+            Silakan pilih level lain atau tambahkan bab melalui panel admin.
           </p>
         </div>
       ) : (
         <motion.div
           key={level}
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+          transition={{ duration: 0.18 }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3.5"
         >
           {chapters.map((ch) => {
             const stats = getChapterStats(ch.items)
-            const percentLearned = Math.round((stats.learned / ch.items.length) * 100) || 0
+            const masteryPct = ch.items.length > 0 ? Math.round((stats.mastered / ch.items.length) * 100) : 0
+            const dueCount = ch.items.filter((k) => {
+              const s = kanjiStats[k.id]
+              return Boolean(s && s.ok + s.no > 0 && isDue(s))
+            }).length
             const chapterKey = `${ch.level}-${ch.chapter}`
             const imageUrls = Array.from(new Set(ch.items.map((k) => k.image).filter(isRemoteUrl)))
             const hasRemoteImages = imageUrls.length > 0
             const isAllCached = hasRemoteImages && imageUrls.every((u) => cachedUrls.has(u))
             const isDownloading = downloadingKey === chapterKey
             const unlocked = Boolean(user) || isGuestChapterUnlocked(kanjiChapters, level, ch.chapter)
+            const quizQuestionCount = countKanjiQuizQuestions(ch.items)
+            const bonusKey = `kanji:${ch.level.toLowerCase()}:${ch.chapter}`
+            const bonusUsedToday = dailyXpStatus?.bonusChaptersToday.includes(bonusKey) ?? false
+            const rewardXp = computeSessionXp('kanji', quizQuestionCount, quizQuestionCount, {
+              priorCorrectToday: dailyXpStatus?.todayCorrect ?? 0,
+              priorBonusesToday: dailyXpStatus?.todayBonuses ?? 0,
+              skipBonus: bonusUsedToday,
+            })
+            const isMastered = masteryPct === 100 && ch.items.length > 0
 
             return (
               <div
                 key={chapterKey}
-                className={`bg-panel border border-line rounded-xl sm:rounded-2xl p-3.5 sm:p-5 transition-all flex flex-col justify-between gap-2.5 sm:gap-4 group shadow-sm ${
-                  unlocked ? 'hover:border-accent/40' : 'opacity-85'
+                className={`card bg-base-100 border border-base-300 ${
+                  unlocked ? '' : 'opacity-80'
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2 mb-1 sm:mb-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="badge badge-soft badge-accent badge-sm font-bold">
-                        Bab {ch.chapter}
+                <div className="card-body p-3.5 justify-between gap-2.5">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-base-content/60">
+                      <span className="font-mono uppercase">
+                        Bab {ch.chapter} · {level}
                       </span>
-                      {!unlocked && (
-                        <span className="badge badge-soft badge-warning badge-xs font-bold">
-                          🔒 Terkunci
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[11px] sm:text-xs font-semibold text-muted">
-                      {ch.items.length} Kanji
-                    </span>
-                  </div>
-
-                  <h2 className="text-base sm:text-lg font-bold text-ink group-hover:text-accent transition-colors">
-                    {ch.title}
-                  </h2>
-                  {ch.description && (
-                    <p className="text-xs sm:text-sm text-muted mt-0.5 sm:mt-1 line-clamp-2">
-                      {ch.description}
-                    </p>
-                  )}
-                </div>
-
-                {/* Progress & Stats */}
-                <div className="space-y-2 sm:space-y-3 pt-2.5 sm:pt-3 border-t border-line/60">
-                  {user && (
-                    <>
-                      <div className="flex items-center justify-between text-[11px] sm:text-xs font-medium text-muted">
-                        <span>Dipelajari: {stats.learned}/{ch.items.length}</span>
-                        <span>Akurasi: {stats.accuracy}%</span>
-                      </div>
-
-                      <div className="w-full bg-pill rounded-full h-1.5 sm:h-2 overflow-hidden border border-line/40">
-                        <div
-                          className="bg-accent h-full transition-all duration-300"
-                          style={{ width: `${percentLearned}%` }}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <div className="flex items-center justify-end gap-2 pt-0.5 sm:pt-1">
-                    {unlocked ? (
-                      <>
-                        {hasRemoteImages &&
-                          (isAllCached ? (
+                      <div className="flex items-center gap-1">
+                        <span>{ch.items.length} Kanji</span>
+                        {unlocked && hasRemoteImages && (
+                          isAllCached ? (
                             <span
-                              title="Semua ilustrasi bab ini sudah tersimpan di perangkat"
-                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-success/10 border border-success/30 text-success text-[11px] sm:text-xs font-bold shrink-0"
+                              title="Ilustrasi bab sudah tersimpan offline"
+                              className="text-success inline-flex items-center"
                             >
-                              <span>✓ Offline</span>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
                             </span>
                           ) : (
                             <button
                               type="button"
                               disabled={Boolean(downloadingKey)}
                               onClick={() => void handleDownloadChapter(chapterKey, ch.chapter, imageUrls)}
-                              title="Unduh ilustrasi bab ini agar tetap tampil saat offline"
-                              className="px-3 py-2 sm:py-2.5 rounded-xl border border-line bg-pill hover:border-accent/50 text-ink font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shrink-0 transition-colors"
+                              title="Unduh ilustrasi bab untuk akses offline"
+                              className="btn btn-ghost btn-xs btn-square"
                             >
-                              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                                <polyline points="7 10 12 15 17 10" />
-                                <line x1="12" y1="15" x2="12" y2="3" />
-                              </svg>
-                              <span>
-                                {isDownloading && downloadProgress
-                                  ? `${downloadProgress.done}/${downloadProgress.total}`
-                                  : 'Unduh'}
-                              </span>
+                              {isDownloading && downloadProgress ? (
+                                <span className="font-mono text-[9px]">
+                                  {downloadProgress.done}/{downloadProgress.total}
+                                </span>
+                              ) : (
+                                <Download className="w-3.5 h-3.5" />
+                              )}
                             </button>
-                          ))}
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <h2 className="text-sm sm:text-base font-semibold text-base-content m-0">
+                      {ch.title}
+                    </h2>
+                  </div>
+
+                  <div className="space-y-2">
+                    {user && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-mono tabular-nums font-medium truncate">
+                            {masteryPct}% hafal kuat
+                            {dueCount > 0 && (
+                              <span className="text-error font-medium"> · {dueCount} ulang</span>
+                            )}
+                          </span>
+                          <span
+                            className={`font-mono tabular-nums shrink-0 ${
+                              rewardXp === 0 
+                                ? 'text-base-content/45 font-medium'
+                                : 'text-primary font-semibold'
+                            }`}
+                          >
+                            {rewardXp === 0 ? '0 XP' : `+${rewardXp} XP`}
+                          </span>
+                        </div>
+                        <progress className="progress progress-primary h-1.5 w-full" value={masteryPct} max={100} />
+                      </div>
+                    )}
+
+                    {unlocked ? (
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           onClick={() => navigate(`/kanji/${level}/${ch.chapter}`)}
-                          className="flex-1 sm:flex-initial px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-accent hover:opacity-90 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer transition-opacity"
+                          className="btn btn-outline border-base-300 btn-sm whitespace-nowrap"
                         >
-                          <span>Mulai Belajar</span>
-                          <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="9 18 15 12 9 6" />
-                          </svg>
+                          Flashcard
                         </button>
-                      </>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/kanji/${level}/${ch.chapter}?mode=quiz`)}
+                          className={`btn btn-sm whitespace-nowrap tabular-nums gap-1.5 ${
+                            isMastered ? 'btn-soft btn-success' : 'btn-primary'
+                          }`}
+                        >
+                          {isMastered && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                          <span>
+                            {rewardXp > 0
+                              ? `Quiz +${rewardXp} XP`
+                              : isMastered
+                                ? 'Quiz · Selesai'
+                                : 'Quiz'}
+                          </span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => onLogin?.()}
-                        className="w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-pill hover:bg-pill-on border border-line text-ink font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        className="btn btn-outline border-base-300 btn-sm btn-block gap-1.5"
                       >
-                        <span>Masuk untuk Membuka</span>
+                        <Lock className="w-3.5 h-3.5" />
+                        Masuk untuk Membuka
                       </button>
                     )}
                   </div>
